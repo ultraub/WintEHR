@@ -170,9 +170,18 @@ Module frontend code imports platform APIs from **`src/modules/sdk.js`
 only** (lint-enforced: `no-restricted-imports` rejects deep imports from
 every module directory; test files are exempt). The SDK re-exports the sanctioned surface —
 `fhirClient`, `extractBundleResources`, the patient-data contexts,
-`useClinicalWorkflow` + `CLINICAL_EVENTS`, `useAuth`, `api`/`buildUrl`,
-`categoricalAccents`, `getSeverityColor`. Third-party packages (react,
+`useClinicalWorkflow` + `CLINICAL_EVENTS`, the live-update helpers
+(`RESOURCE_EVENTS`, `isRelevantEvent`, `applyResourceEvent`), `useAuth`,
+`api`/`buildUrl`, `categoricalAccents`, `getSeverityColor`. Third-party packages (react,
 @mui/*, date-fns) are imported directly, versioned by package.json.
+
+**Live updates.** Every FHIR write is broadcast to every open session
+(`backend/api/CLAUDE.md` § WebSocket). A backend module gets this for free by
+writing through `HAPIFHIRClient`; it adds no notify calls. A frontend surface
+that reads through the patient-data contexts updates by itself; one that
+holds its own fetched data lists its resource types in the scaffolded
+`WATCHED_TYPES` and refetches. The flowsheets pilot predates this and still
+refetches only on its own writes.
 
 This boundary is what makes out-of-repo modules viable: core internals can
 move freely while the SDK holds its contract. Additions to the SDK are API

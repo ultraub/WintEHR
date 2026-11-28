@@ -8,6 +8,9 @@ repo root. This directory holds the supporting config tooling they call.
 
 ---
 
+> `./deploy.sh` builds a server from nothing. To put newer code on a server
+> that is already running, use the `updating-a-running-server` skill instead.
+
 ## How deployment works
 
 `./deploy.sh` drives everything via a single root `docker-compose.yml` with

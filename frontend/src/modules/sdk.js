@@ -34,6 +34,13 @@ export {
 // --- Clinical events (pub/sub + WebSocket bridge) ---------------------
 export { useClinicalWorkflow } from '../contexts/ClinicalWorkflowContext';
 export { CLINICAL_EVENTS } from '../constants/clinicalEvents';
+// Every FHIR write, from any session, arrives as one of RESOURCE_EVENTS.
+// A view that holds its own fetched data listens for them to stay current.
+export {
+  RESOURCE_EVENTS,
+  isRelevantEvent,
+  applyResourceEvent,
+} from '../utils/resourceEvents';
 
 // --- Auth --------------------------------------------------------------
 export { useAuth } from '../contexts/AuthContext';
