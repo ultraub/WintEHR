@@ -78,6 +78,15 @@ product decision.
   the service, map errors.
 - **Every surface handles four states**: loading, error, empty, success. An
   unhandled state renders as a blank, which a learner reads as "broken".
+- **Other sessions' writes must show up.** Two people often have the same
+  chart open. The server broadcasts every FHIR write, so the backend half
+  adds nothing: write through `HAPIFHIRClient` and never call the
+  notification service from a router. On the frontend, a view that reads
+  through the patient-data contexts updates by itself. A view that fetches
+  its own data must fill in `WATCHED_TYPES` in the scaffolded tab, or it
+  shows stale data until a reload. Do not gate any of this on the socket
+  being connected at mount; subscriptions are replayed when it opens.
+  `frontend/src/utils/resourceEvents.js` holds the event shape.
 - **Read real data tolerantly.** Synthea writes one concept in several
   shapes (blood pressure arrives as a panel with components, not as two
   standalone observations). Look at real resources in HAPI before fixing a
@@ -105,7 +114,7 @@ under `routers.disabled_modules` when `WINTEHR_DISABLED_MODULES=<key>` is set.
 
 Passing tests show the wiring is right, not that the endpoints work against
 real HAPI. Use the `verifying-live-endpoints` skill before calling the module
-done.
+done; its live-update step covers the second-session check.
 
 ## 6. Document
 

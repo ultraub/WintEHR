@@ -79,14 +79,41 @@ thing". For the endpoint or flow you changed:
   that loading, empty and error states render something visible. A write that
   succeeds while the screen stays unchanged reads as a failure to the person
   using it.
+- **Live updates** (anything that changes how a write is broadcast, who is
+  subscribed, or how a screen reacts to another session's write): the screen
+  of a *second* session must change too, without a reload. Run the bundled
+  check, which opens many sessions and counts what each one heard:
+
+  ```bash
+  python3 .agents/skills/verifying-live-endpoints/scripts/check_live_updates.py
+  ```
+
+  It writes and then deletes test Conditions, so the rule in step 1 about
+  shared servers applies. Then open the same patient in two browser windows
+  and watch one while writing in the other; the script proves delivery, not
+  that the screen redraws.
 - **Config, proxy or compose changes**: check from outside the container, at
   the URL a browser would use, and check the container's view of the value
   (`docker exec <container> env`). The backend only sees variables that
   compose forwards.
 
-Seeing `401` on a deployment that runs several backend workers does not by
-itself mean your change broke auth: see B14 in `docs/ARCHITECTURE_DEBT.md`
-for whether in-process training sessions are still the cause.
+### One worker locally, several in production
+
+The dev profile runs one backend process; the prod profile runs several
+uvicorn workers behind nginx, and consecutive requests land on different
+ones. Anything a request leaves in process memory for a later request
+(sessions, caches, connection tables, locks, counters) therefore works
+locally and fails some of the time in production. Two bugs of this kind
+shipped with green suites and a clean local check: B14 in
+`docs/ARCHITECTURE_DEBT.md` (sessions) and the live-update relay
+(`backend/api/websocket/relay.py`).
+
+If the change touches state shared between requests, a single-worker check
+does not verify it. Check it on a stack started with the prod profile, repeat
+the call enough times to reach every worker, and treat "works most of the
+time" as the fault it is. Shared state belongs in Redis with an in-process
+fallback, as `backend/api/auth/session_store.py` does it. If no multi-worker
+stack is available, report that part as not verified.
 
 ## 4. Turn every live-only failure into a test
 

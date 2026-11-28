@@ -129,7 +129,8 @@ are not written anywhere else:
 | When the task is | Load skill |
 |---|---|
 | A new clinical domain, workspace tab, page, or switchable feature | `adding-clinical-module` |
-| Changed a backend endpoint/service, HAPI query, routing/proxy/compose, or a UI data flow — before calling it done | `verifying-live-endpoints` |
+| Changed a backend endpoint/service, HAPI query, routing/proxy/compose, a UI data flow, or anything shared between requests or sessions (live updates, caches, sessions) — before calling it done | `verifying-live-endpoints` |
+| Putting newer code on a server that is already running and holds data (deploy, redeploy, roll out a merged change or a branch) | `updating-a-running-server` |
 
 **Add a backend endpoint** — router in `backend/api/{module}/`, logic in a service,
 register in `backend/api/routers/__init__.py`. See `backend/api/CLAUDE.md`.

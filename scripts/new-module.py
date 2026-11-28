@@ -210,11 +210,37 @@ export default {pkg}Module;
  * Handle all four states: loading, error, empty, success.
  */
 
-import React from 'react';
+import React, {{ useEffect, useState }} from 'react';
 import {{ Alert, Box, Typography }} from '@mui/material';
+import {{ RESOURCE_EVENTS, isRelevantEvent, useClinicalWorkflow }} from '../sdk';
+
+// The FHIR resource types this tab shows, e.g. ['ServiceRequest']. The
+// server broadcasts every write to them, from any session, and the chart
+// already subscribes to the open patient. List the types here and another
+// user's change reaches this tab without a reload.
+const WATCHED_TYPES = [];
 
 const {cls}Tab = ({{ patientId, currentPatient }}) => {{
   const effectivePatientId = patientId || currentPatient?.id;
+  const {{ subscribe }} = useClinicalWorkflow();
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {{
+    if (!effectivePatientId || WATCHED_TYPES.length === 0) return undefined;
+    const stops = RESOURCE_EVENTS.map((eventType) =>
+      subscribe(eventType, (event) => {{
+        if (isRelevantEvent(eventType, event, effectivePatientId, WATCHED_TYPES)) {{
+          setRefreshKey((key) => key + 1);
+        }}
+      }}),
+    );
+    return () => stops.forEach((stop) => stop());
+  }}, [effectivePatientId, subscribe]);
+
+  useEffect(() => {{
+    // Fetch this tab's data here. refreshKey changes whenever any session
+    // writes one of WATCHED_TYPES for this patient, which reruns the fetch.
+  }}, [effectivePatientId, refreshKey]);
 
   if (!effectivePatientId) {{
     return <Alert severity="info" sx={{{{ m: 2 }}}}>Pick a patient.</Alert>;
