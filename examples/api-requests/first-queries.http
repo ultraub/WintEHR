@@ -1,0 +1,88 @@
+# First FHIR and DICOMweb queries, click-to-run version for the VS Code
+# REST Client extension (humao.rest-client). The .hurl files are the tested
+# source of truth; this file has the main steps.
+#
+# Set the three base URLs below to match your stack (see local.env.example).
+# Send the named requests in order: later requests read values from them.
+
+@fhir = http://localhost:8888/fhir
+@backend = http://localhost:8000
+@dicomweb = http://localhost:8080/dcm4chee-arc/aets/DCM4CHEE/rs
+
+### Step 0: the stack is up
+GET {{backend}}/api/health
+
+### Step 1: the capability statement
+GET {{fhir}}/metadata
+Accept: application/fhir+json
+
+### Step 2: how many patients?
+GET {{fhir}}/Patient?_summary=count
+Accept: application/fhir+json
+
+### Step 2: the first five
+GET {{fhir}}/Patient?_count=5&_elements=name,birthDate,gender
+Accept: application/fhir+json
+
+### Steps 4 and 8: the newest ImagingStudy (send this before the steps below)
+# @name newest
+GET {{fhir}}/ImagingStudy?_count=1&_sort=-started&_include=ImagingStudy:endpoint
+Accept: application/fhir+json
+
+###
+# REST Client cannot strip prefixes, so copy two values from the response
+# above into these variables before sending the steps below:
+#   patient_id: subject.reference without "Patient/"
+#   study_uid:  identifier[0].value without "urn:oid:"
+@patient_id = PASTE-PATIENT-ID
+@study_uid = PASTE-STUDY-UID
+@series_uid = {{newest.response.body.$.entry[0].resource.series[0].uid}}
+
+### Step 5: $everything
+GET {{fhir}}/Patient/{{patient_id}}/$everything?_count=50
+Accept: application/fhir+json
+
+### Step 6: vital signs, newest first
+GET {{fhir}}/Observation?patient={{patient_id}}&category=vital-signs&_sort=-date&_count=10
+Accept: application/fhir+json
+
+### Step 7: reports with their results
+GET {{fhir}}/DiagnosticReport?patient={{patient_id}}&_include=DiagnosticReport:result&_count=5
+Accept: application/fhir+json
+
+### Step 9: QIDO-RS, the same study seen from the archive
+GET {{dicomweb}}/studies?StudyInstanceUID={{study_uid}}
+Accept: application/dicom+json
+
+### Step 10: instances in the first series (send before steps 11 and 12)
+# @name instances
+GET {{dicomweb}}/studies/{{study_uid}}/series/{{series_uid}}/instances
+Accept: application/dicom+json
+
+###
+@sop_uid = {{instances.response.body.$[0]['00080018'].Value[0]}}
+
+### Step 11: WADO-RS metadata
+GET {{dicomweb}}/studies/{{study_uid}}/series/{{series_uid}}/metadata
+Accept: application/dicom+json
+
+### Step 12: one rendered frame (REST Client shows the image)
+GET {{dicomweb}}/studies/{{study_uid}}/series/{{series_uid}}/instances/{{sop_uid}}/frames/1/rendered
+Accept: image/jpeg
+
+### Step 12: the same frame through WintEHR (PNG)
+GET {{backend}}/api/dicom/studies/{{study_uid}}/series/{{series_uid}}/instances/{{sop_uid}}/image?window_center=300&window_width=600
+
+### Step 13: back to FHIR
+GET {{backend}}/api/dicom/studies/{{study_uid}}/fhir-imaging-study?patient_id={{patient_id}}
+
+### Step 14: STOW-RS (run python make_stow_sample.py first)
+POST {{dicomweb}}/studies
+Accept: application/dicom+json
+Content-Type: multipart/related; type="application/dicom"; boundary=WINTEHRTUTORIALBOUNDARY
+
+< ./stow-body.bin
+
+### Step 15: an error on purpose
+GET {{fhir}}/Patient/does-not-exist-tutorial
+Accept: application/fhir+json

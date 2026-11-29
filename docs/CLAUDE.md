@@ -19,6 +19,7 @@ Grouped by topic (verify against the actual directory — file lists drift):
 | Deployment & config | `DEPLOYMENT.md`, `CLIENT_DEPLOYMENT.md`, `AZURE_DEPLOYMENT.md`, `CONFIGURATION.md`, `TERMINOLOGY_SETUP.md` |
 | Architecture | `SYSTEM_ARCHITECTURE.md`, `ARCHITECTURE_DEBT.md`, `architecture.png`, `generate_architecture.py`, `figures/` |
 | CQL authoring | `STUDENT_CQL_PRIMER.md`, `CQL_AUTHORING_PROMPT.md` |
+| Tutorials | `FIRST_QUERIES_TUTORIAL.md` (requests in `examples/api-requests/`; keep the two in step) |
 | Security | `SECURITY.md` — carries a "Last verified against code" date and a PR-numbered change log; bump both when a security-relevant change lands |
 | Testing / verification | `TESTING_CHECKLIST.md`, `WORKFLOW_VERIFICATION_REPORT.md` |
 | Extending (modules) | `MODULES.md`, `screenshots/` (live-capture images used by the README) |
