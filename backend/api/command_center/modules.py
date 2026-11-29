@@ -20,8 +20,9 @@ from .models import ModuleView
 
 
 def module_inventory() -> List[ModuleView]:
-    from api.routers import DISABLED_MODULES, FAILED_ROUTERS, MODULE_ROUTERS
-    from api.routers.modules_generated import EXTERNAL_MODULE_ROUTERS
+    # EXTERNAL_MODULE_KEYS, not the generated registry: that file is untracked
+    # and absent unless this deployment composes an external module.
+    from api.routers import DISABLED_MODULES, EXTERNAL_MODULE_KEYS, FAILED_ROUTERS, MODULE_ROUTERS
 
     from .module_settings import MODULE_SETTINGS
 
@@ -33,7 +34,7 @@ def module_inventory() -> List[ModuleView]:
         disabled = key in DISABLED_MODULES
         views.append(ModuleView(
             key=key,
-            source="external" if key in EXTERNAL_MODULE_ROUTERS else "builtin",
+            source="external" if key in EXTERNAL_MODULE_KEYS else "builtin",
             backend_routers=router_names,
             disabled=disabled,
             registered=not disabled and not failures,

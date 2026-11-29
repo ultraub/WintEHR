@@ -10,6 +10,14 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
+# Modules composed into this deployment (scripts/sync-modules.py) declare
+# their packages in src/modules/<key>/package.json; npm installs them through
+# the src/modules/* workspace, so the module directories must be present
+# before the install. package-lock.modules.json, when the deployment has one,
+# is that composition's pinned resolution (docs/MODULES.md).
+COPY src/modules ./src/modules
+RUN if [ -f package-lock.modules.json ]; then cp package-lock.modules.json package-lock.json; fi
+
 # Install dependencies (use npm install instead of npm ci to avoid lock file issues)
 # Using --legacy-peer-deps to handle dependency conflicts
 RUN npm install --legacy-peer-deps

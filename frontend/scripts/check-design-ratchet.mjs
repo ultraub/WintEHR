@@ -15,7 +15,7 @@
  * When you remove some, run --update and commit the lower baseline so the
  * gain cannot be lost again.
  */
-import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join, relative, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,6 +25,7 @@ const baselinePath = join(here, 'design-ratchet.json');
 
 const SOURCE = /\.(js|jsx|ts|tsx)$/;
 const SKIP_DIR = /(^|\/)(__tests__|__mocks__|test-utils)(\/|$)/;
+const EXTERNAL_MARKER = '.wintehr-external.json';
 const SKIP_FILE = /\.(test|spec)\.(js|jsx|ts|tsx)$/;
 
 const METRICS = {
@@ -50,6 +51,10 @@ const walk = (dir, out = []) => {
     const full = join(dir, name);
     const rel = relative(srcDir, full);
     if (statSync(full).isDirectory()) {
+      // A module composed from another repository (scripts/sync-modules.py)
+      // is not this repository's code: its design debt is its own to track,
+      // and counting it here would fail every deployment that includes one.
+      if (existsSync(join(full, EXTERNAL_MARKER))) continue;
       if (!SKIP_DIR.test(`${rel}/`)) walk(full, out);
     } else if (SOURCE.test(name) && !SKIP_FILE.test(name)) {
       out.push(rel);

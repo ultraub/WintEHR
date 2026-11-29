@@ -28,7 +28,7 @@ const qualityAnalyticsModule = {
       color: categoricalAccents.analytics,
       description: 'Health trends & metrics',
       nav: { section: 'analytics', order: 10 },
-      // eslint-disable-next-line no-restricted-imports -- Phase 1 moved page OWNERSHIP, not the file
+      // Sanctioned crossing (Phase 1 moved page OWNERSHIP, not the file): listed in eslint.module-boundary.mjs.
       loader: () => import(/* webpackChunkName: "module-qa-analytics" */ '../../pages/Analytics'),
     },
     {
@@ -39,7 +39,7 @@ const qualityAnalyticsModule = {
       color: categoricalAccents.quality,
       description: 'Performance tracking',
       nav: { section: 'analytics', order: 20 },
-      // eslint-disable-next-line no-restricted-imports -- Phase 1 moved page OWNERSHIP, not the file
+      // Sanctioned crossing (Phase 1 moved page OWNERSHIP, not the file): listed in eslint.module-boundary.mjs.
       loader: () => import(/* webpackChunkName: "module-qa-quality" */ '../../pages/QualityMeasuresPage'),
     },
     {
@@ -50,7 +50,7 @@ const qualityAnalyticsModule = {
       color: categoricalAccents.careGaps,
       description: 'Preventive care tracking',
       nav: { section: 'analytics', order: 30 },
-      // eslint-disable-next-line no-restricted-imports -- Phase 1 moved page OWNERSHIP, not the file
+      // Sanctioned crossing (Phase 1 moved page OWNERSHIP, not the file): listed in eslint.module-boundary.mjs.
       loader: () => import(/* webpackChunkName: "module-qa-caregaps" */ '../../pages/CareGapsPage'),
     },
   ],

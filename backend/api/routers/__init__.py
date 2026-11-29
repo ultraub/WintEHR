@@ -161,10 +161,20 @@ MODULE_ROUTERS = {
     ],
 }
 
-# External modules vendored by scripts/sync-modules.py (empty by default —
-# see api/routers/modules_generated.py). Merged after the builtin dict; a
-# key collision is a configuration error and the builtin wins, loudly.
-from api.routers.modules_generated import EXTERNAL_MODULE_ROUTERS
+# External modules composed by scripts/sync-modules.py. The generated registry
+# (api/routers/modules_generated.py) is untracked and exists only in a
+# deployment that composes one, so its absence means "none". Merged after the
+# builtin dict; a key collision is a configuration error and the builtin wins,
+# loudly.
+try:
+    from api.routers.modules_generated import EXTERNAL_MODULE_ROUTERS
+except ModuleNotFoundError as _exc:
+    if _exc.name != "api.routers.modules_generated":
+        raise  # the registry exists but a module it names failed to import
+    EXTERNAL_MODULE_ROUTERS: dict = {}
+
+# Keys that came from a composed external module (for diagnostics and tests).
+EXTERNAL_MODULE_KEYS: list = []
 
 for _ext_key, _ext_entries in EXTERNAL_MODULE_ROUTERS.items():
     if _ext_key in MODULE_ROUTERS:
@@ -175,6 +185,7 @@ for _ext_key, _ext_entries in EXTERNAL_MODULE_ROUTERS.items():
         )
         continue
     MODULE_ROUTERS[_ext_key] = _ext_entries
+    EXTERNAL_MODULE_KEYS.append(_ext_key)
 
 # Module keys disabled by the current deployment. Reset on each
 # register_all_routers call; surfaced by GET /api/health (main.py).

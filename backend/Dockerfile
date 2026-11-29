@@ -24,9 +24,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Python dependencies. Installed as root so they land in the global site-packages,
 # then the process runs as a non-root user.
-COPY requirements.txt .
+# requirements.modules.txt exists only when this deployment composes an
+# external module that declares Python packages (scripts/sync-modules.py).
+COPY requirements*.txt ./
 RUN pip install --no-cache-dir -r requirements.txt && \
-    pip install --no-cache-dir asyncpg psycopg2-binary
+    pip install --no-cache-dir asyncpg psycopg2-binary && \
+    if [ -f requirements.modules.txt ]; then pip install --no-cache-dir -r requirements.modules.txt; fi
 
 # Non-root runtime user. Fixed UID/GID so bind-mounted volumes from the host
 # have predictable ownership.

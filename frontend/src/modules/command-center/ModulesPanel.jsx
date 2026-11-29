@@ -94,6 +94,12 @@ const ModulesPanel = () => {
                         <Count n={fe.slots.length} word="slot" />
                       </Box>
                     )}
+                    {fe?.external && <Chip size="small" label="external" variant="outlined" sx={{ borderRadius: 1, mt: 0.5 }} />}
+                    {fe && Object.keys(fe.packages || {}).length > 0 && (
+                      <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.5 }}>
+                        Adds packages: {Object.entries(fe.packages).map(([name, range]) => `${name} ${range}`).join(', ')}
+                      </Typography>
+                    )}
                   </TableCell>
                   <TableCell>
                     {fe?.permissions?.length ? fe.permissions.map((p) => <Chip key={p} size="small" label={p} variant="outlined" sx={{ borderRadius: 1, mr: 0.5 }} />) : <Typography variant="caption" color="text.disabled">—</Typography>}

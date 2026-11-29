@@ -26,7 +26,7 @@ const schedulingModule = {
       color: categoricalAccents.schedule,
       description: 'Appointments & scheduling',
       nav: { section: 'clinical', order: 20 },
-      // eslint-disable-next-line no-restricted-imports -- Phase 1 moved page OWNERSHIP, not the file; see docs/MODULES.md
+      // Sanctioned crossing (Phase 1 moved page OWNERSHIP, not the file): listed in eslint.module-boundary.mjs.
       loader: () => import(/* webpackChunkName: "module-scheduling" */ '../../pages/Schedule'),
     },
   ],

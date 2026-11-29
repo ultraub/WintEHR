@@ -968,5 +968,10 @@ Current module keys: `flowsheets`, `imaging` (DICOM — disable on boxes with
 no dcm4chee VNA), `ai-tools` (UI Composer / Clinical Canvas — need LLM API
 keys), `quality-analytics`, `scheduling`, `questionnaires`.
 
+A deployment can also include modules from other repositories: list them in
+`wintehr.modules.json` (untracked) and run `python3 scripts/sync-modules.py`,
+then `npm run modules:install` in `frontend/`. Nothing composed is committed
+here; see [MODULES.md](MODULES.md), "External modules".
+
 `GET /api/health` reports disabled modules under `routers.disabled_modules`;
 unknown keys are logged as warnings at startup.
