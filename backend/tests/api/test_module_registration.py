@@ -18,6 +18,7 @@ from fastapi import FastAPI
 
 from api.routers import (
     DISABLED_MODULES,
+    EXTERNAL_MODULE_KEYS,
     FAILED_ROUTERS,
     MODULE_ROUTERS,
     register_all_routers,
@@ -60,9 +61,24 @@ def _cleanup(monkeypatch):
 
 
 def test_prefix_table_covers_every_module_key():
-    """A new MODULE_ROUTERS key must add its prefix here or this suite
-    silently stops covering it."""
-    assert set(MODULE_PREFIX) == set(MODULE_ROUTERS)
+    """A new builtin MODULE_ROUTERS key must add its prefix here or this suite
+    silently stops covering it. Modules a deployment composes from another
+    repository (scripts/sync-modules.py) are not this repository's to list;
+    the next test covers them generically."""
+    assert set(MODULE_PREFIX) == set(MODULE_ROUTERS) - set(EXTERNAL_MODULE_KEYS)
+
+
+def test_composed_external_modules_register_and_can_be_disabled(monkeypatch):
+    """Whatever this deployment composed must load, contribute routes, and
+    honour the same off switch. Vacuous in a plain checkout (none composed)."""
+    app = _register(monkeypatch)
+    assert FAILED_ROUTERS == []
+    before = _paths(app)
+    for key in EXTERNAL_MODULE_KEYS:
+        without = _paths(_register(monkeypatch, disabled=key))
+        assert before - without, f"external module '{key}' contributed no routes"
+        assert key in DISABLED_MODULES
+    _cleanup(monkeypatch)
 
 
 def test_all_modules_register_by_default(monkeypatch):

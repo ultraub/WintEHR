@@ -34,8 +34,13 @@ import scheduling from './scheduling';
 import qualityAnalytics from './quality-analytics';
 import inpatient from './inpatient';
 import commandCenter from './command-center';
-// External modules vendored by scripts/sync-modules.py (empty by default).
-import { EXTERNAL_MODULES } from './registry.generated';
+// External modules composed by scripts/sync-modules.py. The generated registry
+// is untracked and exists only in a deployment that composes one; the glob
+// matches zero files otherwise, which means "no external modules". The
+// registry itself is still an explicit list of static imports, so Vite code-
+// splits each module exactly as it does the builtin ones.
+const generatedRegistry = import.meta.glob('./registry.generated.js', { eager: true });
+const EXTERNAL_MODULES = Object.values(generatedRegistry)[0]?.EXTERNAL_MODULES ?? [];
 
 const BUILTIN_MODULES = [
   flowsheets,
@@ -83,6 +88,9 @@ export const getModuleSummaries = () =>
     slots: Object.keys(m.slots || {}),
     permissions: [...(m.permissions || [])],
     settings: [...(m.settings || [])],
+    // Packages the module adds to the build, from its package.json (declared
+    // by an external module's manifest as `packages`; builtin modules add none).
+    packages: { ...(m.packages || {}) },
   }));
 
 /**

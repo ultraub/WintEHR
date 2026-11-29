@@ -17,6 +17,13 @@ import jestPlugin from 'eslint-plugin-jest';
 import testingLibrary from 'eslint-plugin-testing-library';
 import tsParser from '@typescript-eslint/parser';
 import tsPlugin from '@typescript-eslint/eslint-plugin';
+import {
+  MODULE_BOUNDARY_IGNORES,
+  MODULE_RESOLVER_SETTINGS,
+  MODULE_SOURCE_FILES,
+  externalModuleDirs,
+  moduleBoundaryRule,
+} from './eslint.module-boundary.mjs';
 
 const sharedRules = {
   // --- likely bugs (react-app severities)
@@ -97,7 +104,13 @@ const sharedLanguageOptions = {
 
 export default [
   {
-    ignores: ['build/**', 'dev-dist/**', 'node_modules/**', 'coverage/**'],
+    ignores: [
+      'build/**', 'dev-dist/**', 'node_modules/**', 'coverage/**',
+      // Modules composed from another repository (scripts/sync-modules.py)
+      // are held to the SDK boundary by `npm run lint:modules`, not to this
+      // repository's house style: their own repository lints them.
+      ...externalModuleDirs().map((key) => `src/modules/${key}/**`),
+    ],
   },
 
   // Module SDK boundary (module platform Phase 3, docs/MODULES.md):
@@ -109,23 +122,15 @@ export default [
   // manifest modules; they are deliberately ignored below.
   {
     // Every module directory is covered by default — a new module needs no
-    // edit here. Opt-outs are the two historical non-manifest directories
-    // and test files (tests legitimately mock deep core paths).
-    files: ['src/modules/*/**/*.{js,jsx}'],
-    ignores: [
-      'src/modules/{cds-studio,ui-composer}/**',
-      'src/modules/**/__tests__/**',
-      'src/modules/**/*.test.{js,jsx}',
-    ],
-    rules: {
-      'no-restricted-imports': ['error', {
-        patterns: [{
-          group: ['../*', '../../**', '!../sdk'],
-          message:
-            'Module code imports platform APIs from the SDK only (src/modules/sdk.js) — see docs/MODULES.md.',
-        }],
-      }],
-    },
+    // edit here. The zones are computed per module directory
+    // (eslint.module-boundary.mjs), so the rule holds at any nesting depth
+    // and for TypeScript. Opt-outs are the two historical non-manifest
+    // directories and test files (tests legitimately mock deep core paths).
+    files: MODULE_SOURCE_FILES,
+    ignores: MODULE_BOUNDARY_IGNORES,
+    plugins: { import: importPlugin },
+    settings: MODULE_RESOLVER_SETTINGS,
+    rules: { 'import/no-restricted-paths': moduleBoundaryRule() },
   },
 
   // Application source (JS/JSX)

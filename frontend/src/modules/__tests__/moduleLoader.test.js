@@ -49,10 +49,20 @@ describe('module loader', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('module tab colors come from categoricalAccents (one hue system)', () => {
+  // One hue per domain. A builtin module registers its hue in
+  // categoricalAccents; an external module cannot edit this repository's
+  // theme, so it declares its own as `accent` in the manifest.
+  it('module tab colors come from categoricalAccents or the module\'s own declared accent', () => {
     const accentValues = Object.values(categoricalAccents);
-    for (const tab of getModuleTabs()) {
-      expect(accentValues).toContain(tab.color);
+    for (const m of ENABLED_MODULES) {
+      const allowed = m.accent ? [...accentValues, m.accent] : accentValues;
+      for (const tab of m.tabs || []) expect(allowed).toContain(tab.color);
+    }
+  });
+
+  it('a declared module accent is a hex colour', () => {
+    for (const m of ENABLED_MODULES.filter((mod) => mod.accent)) {
+      expect(m.accent).toMatch(/^#[0-9a-fA-F]{6}$/);
     }
   });
 });
@@ -98,10 +108,11 @@ describe('module pages', () => {
     expect(new Set(paths).size).toBe(paths.length);
   });
 
-  it('page colors come from categoricalAccents (one hue system)', () => {
+  it('page colors come from categoricalAccents or the module\'s own declared accent', () => {
     const accentValues = Object.values(categoricalAccents);
-    for (const p of getModulePages()) {
-      expect(accentValues).toContain(p.color);
+    for (const m of ENABLED_MODULES) {
+      const allowed = m.accent ? [...accentValues, m.accent] : accentValues;
+      for (const p of m.pages || []) expect(allowed).toContain(p.color);
     }
   });
 

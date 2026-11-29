@@ -51,6 +51,12 @@ Manifests may contribute (all optional):
   assumes (e.g. `['read', 'write']`). Informational: shown on the Command
   Center's Modules tab so an admin sees what a module expects before
   enabling it; the backend still gates its own routes.
+- **`accent`** — an external module's own hue, `'#RRGGBB'`, used as the
+  `color` of its tabs and pages. Builtin modules register theirs in
+  `categoricalAccents.js` instead.
+- **`packages`** — the packages the module adds to the build (pass its
+  `package.json` `dependencies`); shown on the Modules tab. See "Module
+  dependencies".
 - **`settings`** — keys of settings this module reads, for display. The
   definitions themselves live in the backend half: a module package may
   ship `settings.py` with `SETTINGS = [SettingDefinition(key="module.<key>.<name>", ...)]`
@@ -191,32 +197,110 @@ The backend equivalent is the documented pattern (injected
 
 ## External modules — build-time composition
 
-A module can live in its own repository and be composed into a deployment
-at build time:
+A module can live in its own repository and be included by any deployment
+that wants it. The platform's repository never contains it: nothing a
+composition writes is tracked by git.
 
 1. Scaffold it: `python3 scripts/new-module.py <key> "<Label>" --standalone`
-   → a `wintehr-module-<key>/` repo layout: `module.json` (key, label,
-   `backendTarget`, router entries) + `frontend/` + `backend/`.
-2. Compose it: copy `wintehr.modules.example.json` to
-   `wintehr.modules.json`, list the module (`git+<url>@<ref>` or a local
-   path), and run `python3 scripts/sync-modules.py`. The script vendors
-   the module into the tree (`frontend/src/modules/<key>/`,
-   `backend/<backendTarget>/`) and regenerates the two GENERATED
-   registries (`src/modules/registry.generated.js`,
-   `api/routers/modules_generated.py`) that the loaders consume.
-3. Build as normal. Disable keys work identically for external modules.
+   → a `wintehr-module-<key>/` layout: `module.json` (key, label,
+   `backendTarget`, router entries, optional `exclude`) + `frontend/`
+   (with a `package.json`) + `backend/`.
+2. Compose it: copy `wintehr.modules.example.json` to `wintehr.modules.json`
+   (untracked) and list the module, then run `python3 scripts/sync-modules.py`.
+   A source is a local path or a git URL:
+   `git+<url>[@<ref>][#subdirectory=<path>]`. The subdirectory form is for a
+   module that is one directory of a larger application repository.
+3. Install what it declares: `cd frontend && npm run modules:install`.
+4. Build as normal. Disable keys work identically for external modules.
+   `python3 scripts/sync-modules.py --reset` takes every composed module out
+   again.
 
-The reviewable artifact is `wintehr.modules.json`; the generated files
-derive from it deterministically. Commit the vendored tree in a
-deployment fork for permanent composition, or run the sync pre-build for
-ephemeral composition. Key collisions with builtin modules are rejected
-loudly (builtin wins).
+What the sync writes, all untracked:
 
-**Proven by round-trip**: flowsheets was extracted into a standalone repo
-layout, deleted from every builtin registry, and composed back purely as
-an external module — full backend + frontend suites and the production
-build all passed against the externally-composed tree. The mechanism
-carries a real module, not a toy.
+| Written | Why it stays out of git |
+|---|---|
+| `frontend/src/modules/<key>/`, `backend/<backendTarget>/` | each carries a `.gitignore` containing `*`, and a `.wintehr-external.json` marker (source, commit) that lint and the design ratchet read |
+| `frontend/src/modules/registry.generated.js`, `backend/api/routers/modules_generated.py` | gitignored; both loaders treat a missing registry as "no external modules" |
+| `wintehr.modules.lock.json` | gitignored; records each module's source, resolved commit, target directories and declared packages. `--reset` and the next sync use it to remove what is no longer listed |
+| `backend/requirements.modules.txt` | gitignored; the Python packages composed modules declare |
+
+Symlinks inside a module source are followed when it is copied, so a module
+directory can link to code that lives elsewhere in its own repository instead
+of duplicating it. `exclude` in `module.json` lists file or directory name
+patterns to leave out (tests that need the module's own tooling, for example).
+An external module can never take a builtin module's key or directory.
+
+### Module dependencies
+
+A module that needs packages the platform does not ship declares them; it
+does not rely on someone editing the platform's `package.json`.
+
+`frontend/package.json` in the module:
+
+```json
+{
+  "name": "@wintehr-module/<key>",
+  "private": true,
+  "dependencies":     { "three": "^0.170.0" },
+  "peerDependencies": { "react": "^18.2.0", "@mui/material": "^5.15.0" }
+}
+```
+
+- **`dependencies`** are what the module adds. `frontend/package.json`
+  declares `src/modules/*` as an npm workspace, so one `npm install`
+  resolves the platform and every composed module in a single tree: a
+  package both want in compatible ranges is installed once.
+- **`peerDependencies`** are what the module expects the host to provide.
+  Libraries with page-wide state — React, React DOM, the router, MUI,
+  Emotion — may ONLY be peers. The sync refuses a module that lists one
+  under `dependencies`.
+- **The manifest should expose them**: `packages: pkg.dependencies` puts the
+  list on the Command Center's Modules tab.
+
+Three checks, at three moments:
+
+| When | What | Fails on |
+|---|---|---|
+| `sync-modules.py` | the declaration | wrong package name, not private, a host-owned library under `dependencies`; prints what each module adds, shares with core, and expects from the host; warns when two modules declare one package with different ranges |
+| `npm run modules:install` | the install | npm errors |
+| `npm run lint:modules` (CI) | the result | a declared package not installed; a second copy of a host-owned library; a peer range the host's version does not satisfy. Lists any other package installed twice |
+
+**Lockfiles.** `frontend/package-lock.json` is the platform's and stays as
+committed. `npm run modules:install` saves a composition's resolution beside
+it as `package-lock.modules.json` (untracked) and restores the tracked file;
+the next install, and the Docker images, start from the composition's lock
+when it exists, so one composition installs the same versions each time. In
+a composed checkout use `npm run modules:install`, not a bare `npm install`,
+which would write module packages into the tracked lock.
+
+**Backend.** A module's `backend/requirements.txt` is collected into
+`backend/requirements.modules.txt`, which the backend images install when it
+is present. There is no conflict check for Python packages yet; pip reports
+incompatibilities at image build.
+
+### What a composed module is held to
+
+| Rule | Builtin module | Composed external module |
+|---|---|---|
+| SDK import boundary | `npm run lint` and `npm run lint:modules` | `npm run lint:modules` |
+| House lint style, design ratchet | yes | no — its own repository lints it; `.wintehr-external.json` marks it as composed |
+| Accent colour | registered in `categoricalAccents.js` | declared as `accent: '#RRGGBB'` in the manifest (it cannot edit this repository's theme) |
+| Tests | this repository's suites | its vendored tests run in this repository's Vitest and pytest after composition |
+| Registration test | listed in `MODULE_PREFIX` | covered generically: must load, contribute routes, and honour the off switch |
+
+The boundary is computed per module directory
+(`frontend/eslint.module-boundary.mjs`), so it holds for TypeScript and at
+any nesting depth, and a module cannot switch it off with a disable comment:
+`lint:modules` ignores inline directives. The few sanctioned crossings by
+builtin modules are listed in that file.
+
+**Proven by round-trips.** Flowsheets was extracted into a standalone repo
+layout, deleted from every builtin registry, and composed back purely as an
+external module. Patient4D (a TypeScript application with a three.js view,
+maintained in its own repository) was composed from a subdirectory of that
+repository with its own declared packages: the production build, both test
+suites and the module checks passed with it in the tree, and `git status`
+showed none of it.
 
 ## Other extension mechanisms (often the better fit)
 

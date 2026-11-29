@@ -19,9 +19,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
+# requirements.modules.txt exists only when this deployment composes an
+# external module that declares Python packages (scripts/sync-modules.py).
+COPY requirements*.txt ./
 RUN pip install --no-cache-dir -r requirements.txt && \
-    pip install --no-cache-dir asyncpg psycopg2-binary watchfiles uvicorn[standard]
+    pip install --no-cache-dir asyncpg psycopg2-binary watchfiles uvicorn[standard] && \
+    if [ -f requirements.modules.txt ]; then pip install --no-cache-dir -r requirements.modules.txt; fi
 
 # Non-root runtime user with fixed UID/GID that matches the typical host user,
 # so bind-mounted source has usable ownership in dev.

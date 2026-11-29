@@ -41,12 +41,15 @@ def camel(key: str) -> str:
 
 
 def write(path: Path, content: str) -> None:
+    # A standalone module is scaffolded wherever the command is run, which is
+    # normally outside this repository.
+    shown = path.relative_to(REPO) if path.is_relative_to(REPO) else path
     if path.exists():
-        print(f"  SKIP (exists): {path.relative_to(REPO)}")
+        print(f"  SKIP (exists): {shown}")
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content)
-    print(f"  wrote: {path.relative_to(REPO)}")
+    print(f"  wrote: {shown}")
 
 
 def main() -> None:
@@ -77,6 +80,20 @@ def main() -> None:
             "backendTarget": f"api/{pkg}",
             "routers": [{"name": label, "module": "router",
                          "attr": "router", "tags": [label]}],
+        }, indent=2) + "\n")
+        # Declared packages (docs/MODULES.md, "Module dependencies"): what this
+        # module adds goes under dependencies; host-owned libraries are peers.
+        write(repo_dir / "frontend" / "package.json", json.dumps({
+            "name": f"@wintehr-module/{key}",
+            "version": "0.1.0",
+            "private": True,
+            "dependencies": {},
+            "peerDependencies": {
+                "@mui/icons-material": "^5.15.0",
+                "@mui/material": "^5.15.0",
+                "react": "^18.2.0",
+                "react-dom": "^18.2.0",
+            },
         }, indent=2) + "\n")
         write(repo_dir / "README.md", f"""# wintehr-module-{key}
 
@@ -177,6 +194,41 @@ async def test_example():
     result = await svc.example()
     assert result.message
 ''')
+    if standalone:
+        # An external module cannot edit the host's theme or package.json:
+        # it brings its own accent and exposes the packages it declares.
+        # Written first: write() skips a file that exists, so the builtin
+        # manifest below does not replace this one.
+        write(fe / "index.js", f'''/**
+ * {label} module manifest (docs/MODULES.md, "External modules"). The module
+ * key matches the backend router key so one name disables both halves.
+ */
+
+import {{ Extension as {cls}Icon }} from '@mui/icons-material';
+import pkg from './package.json';
+
+// This module's own hue. Pick one no other domain uses.
+const ACCENT = '#64748B';
+
+const {pkg}Module = {{
+  id: '{key}',
+  accent: ACCENT,
+  // What this module adds to the build; shown on the Command Center's Modules tab.
+  packages: pkg.dependencies,
+  tabs: [
+    {{
+      id: '{key}',
+      label: '{label}',
+      icon: {cls}Icon,
+      color: ACCENT,
+      description: '{label} module',
+      loader: () => import(/* webpackChunkName: "module-{key}" */ './{cls}Tab'),
+    }},
+  ],
+}};
+
+export default {pkg}Module;
+''')
     write(fe / "index.js", f'''/**
  * {label} module manifest (docs/MODULES.md). The module key matches the
  * backend MODULE_ROUTERS key so one name disables both halves.
@@ -268,10 +320,13 @@ into a WintEHR deployment:
         {{ "key": "{key}", "source": "git+<your-repo-url>@<ref>" }}
         (or a local path while developing)
 
-    python3 scripts/sync-modules.py   # vendors + regenerates registries
+    python3 scripts/sync-modules.py              # composes it (nothing tracked changes)
+    cd frontend && npm run modules:install       # installs what package.json declares
+    npm run lint:modules                         # SDK boundary + dependency check
 
-Frontend imports must come from '../sdk' — the lint boundary enforces
-this after vendoring.""")
+Platform imports must come from '../sdk'. Packages the module adds go in
+frontend/package.json under dependencies; React, MUI and the other
+host-owned libraries stay under peerDependencies.""")
         return
 
     print(f"""

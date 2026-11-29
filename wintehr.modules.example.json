@@ -1,8 +1,9 @@
 {
-  "_comment": "Copy to wintehr.modules.json, then: python3 scripts/sync-modules.py (docs/MODULES.md). 'builtin' entries are verified only; external sources are standalone module repos (scripts/new-module.py --standalone).",
+  "_comment": "Copy to wintehr.modules.json (untracked), then: python3 scripts/sync-modules.py && (cd frontend && npm run modules:install). See docs/MODULES.md, External modules. 'builtin' entries are verified only; external sources are standalone module layouts (scripts/new-module.py --standalone).",
   "modules": [
     { "key": "flowsheets", "source": "builtin" },
     { "key": "oncology",   "source": "git+https://github.com/your-org/wintehr-module-oncology@v1.0" },
+    { "key": "patient4d",  "source": "git+https://github.com/your-org/your-app@v1.0#subdirectory=integrations/wintehr-module" },
     { "key": "referrals",  "source": "./local-modules/referrals" }
   ]
 }

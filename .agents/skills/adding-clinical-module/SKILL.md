@@ -37,6 +37,11 @@ backend-only module has no frontend directory, and the reverse.
 
 For a module that lives in its own repository, use `--standalone` and follow
 "External modules" in `docs/MODULES.md` instead of the registration edits.
+A standalone module declares the packages it adds in its own
+`frontend/package.json` and brings its own `accent`; it never edits this
+repository's `package.json` or theme. Composing one must leave `git status`
+clean. Verify a composition with `npm run modules:install` and
+`npm run lint:modules` in `frontend/`.
 
 ## 3. Decide what the scaffold leaves open
 

@@ -324,3 +324,12 @@ deploy/rendered/
 # media ignores above are for generated/demo output, not documentation)
 !docs/screenshots/
 !docs/screenshots/*.jpg
+
+# External module composition (docs/MODULES.md): per deployment, never committed.
+# Vendored module directories ignore themselves; these are the generated files.
+/wintehr.modules.json
+/wintehr.modules.lock.json
+/frontend/src/modules/registry.generated.js
+/backend/api/routers/modules_generated.py
+/backend/requirements.modules.txt
+/frontend/package-lock.modules.json
