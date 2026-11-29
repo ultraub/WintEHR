@@ -256,6 +256,20 @@ def test_backend_requirements_are_aggregated(tmp_path):
     assert not (root / "backend/requirements.modules.txt").exists()
 
 
+def test_source_parsing_handles_refs_with_slashes_and_userinfo():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("sync_modules", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    parse = module.parse_source
+    assert parse("git+https://github.com/o/r") == ("https://github.com/o/r", None, None)
+    assert parse("git+https://github.com/o/r@v1.0") == ("https://github.com/o/r", "v1.0", None)
+    assert parse("git+https://github.com/o/r@feature/x#subdirectory=a/b") == ("https://github.com/o/r", "feature/x", "a/b")
+    assert parse("git+https://user@github.com/o/r") == ("https://user@github.com/o/r", None, None)
+    assert parse("git+git@github.com:o/r@main") == ("git@github.com:o/r", "main", None)
+
+
 def test_git_source_with_subdirectory(tmp_path):
     """A module may live in a subdirectory of a larger repository."""
     repo = tmp_path / "bigrepo"

@@ -106,9 +106,13 @@ def parse_source(source: str) -> tuple[str, str | None, str | None]:
         subdirectory = fragment[len("subdirectory="):].strip("/")
         if not subdirectory or ".." in Path(subdirectory).parts:
             fail(f"illegal subdirectory in source: {source}")
+    # The ref is whatever follows the last "@", provided a repository path
+    # precedes it. That keeps "user@host" in a URL from being read as a ref and
+    # allows refs that contain a slash (a branch like feature/x).
     ref = None
-    if "@" in url.rsplit("/", 1)[-1]:
-        url, ref = url.rsplit("@", 1)
+    head, at, tail = url.rpartition("@")
+    if at and "/" in head.split("://", 1)[-1]:
+        url, ref = head, tail
     return url, ref, subdirectory
 
 
