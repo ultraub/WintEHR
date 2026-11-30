@@ -20,11 +20,10 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
 from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Tuple
-from urllib.parse import urlsplit
 
 import httpx
 
-from services.hapi_fhir_client import HAPIFHIRClient
+from services.hapi_fhir_client import HAPIFHIRClient, next_page_url
 
 logger = logging.getLogger(__name__)
 
@@ -369,17 +368,11 @@ class PopulationAnalyticsService:
                 resource = entry.get("resource")
                 if resource and resource.get("resourceType") == resource_type:
                     resources.append(resource)
-            next_url = next(
-                (link.get("url") for link in bundle.get("link") or [] if link.get("relation") == "next"),
-                None,
-            )
+            next_url = next_page_url(bundle, self.client.base_url)
             if not next_url:
                 return resources
-            # The link carries HAPI's own advertised host; keep only its
-            # query and send it to the base URL we are configured with.
-            query = urlsplit(next_url).query
             async with httpx.AsyncClient(timeout=self.client.timeout) as http:
-                response = await http.get(f"{self.client.base_url}?{query}")
+                response = await http.get(next_url)
                 response.raise_for_status()
                 bundle = response.json()
         logger.warning("Stopped paging %s after %d pages", resource_type, MAX_PAGES)

@@ -147,6 +147,7 @@ request, default 30; read at startup), `REDIS_URL`, `JWT_ENABLED`, `CORS_ORIGINS
 | A feature area 404s after a deploy | `GET /api/health` — `routers.failed` names any router whose registration failed (also in backend logs as `Failed to register ...`); one bad router no longer disables its former group |
 | FHIR write "succeeds" but data missing | Wrote to a custom table instead of HAPI — all FHIR resources go through `HAPIFHIRClient` |
 | Import error for `FHIRStorageEngine` / `fhir.core.storage` | Both removed; use `HAPIFHIRClient` |
+| Paging through a HAPI search hangs or stops after page 1 | The Bundle's `next` link carries HAPI's public address, which may be unreachable from a container. Never follow it as given: `next_page_url(bundle, base_url)` in `services/hapi_fhir_client.py` re-addresses it |
 
 ---
 

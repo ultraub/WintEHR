@@ -42,6 +42,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, Optional
 
+from urllib.parse import urlsplit
+
 import httpx
 
 DEFAULT_PREFIX = "Draft"  # cql_dev_helper now uses Draft{Service}{hash}, not DevLibrary
@@ -89,8 +91,10 @@ def _iter_dev_libraries(client: httpx.Client, hapi_url: str, prefix: str) -> Ite
                 yield resource
         # Follow `next` link if HAPI paginates
         next_url = next((l.get("url") for l in bundle.get("link", []) if l.get("relation") == "next"), None)
-        url = next_url
-        params = None  # next URL already includes query
+        # HAPI writes the link with its advertised public address, which may
+        # not be reachable from here: keep the query, send it to hapi_url.
+        url = f"{hapi_url}?{urlsplit(next_url).query}" if next_url else None
+        params = None
 
 
 def _last_updated(resource: dict) -> Optional[datetime]:

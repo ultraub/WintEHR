@@ -15,6 +15,8 @@ This client has replaced the deprecated fhir_client_config.py (now deleted).
 All backend code now uses HAPIFHIRClient for async FHIR operations.
 """
 
+from urllib.parse import urlsplit
+
 import httpx
 import logging
 import os
@@ -508,6 +510,25 @@ class HAPIFHIRClient:
 
 
 # Convenience function for dependency injection
+def next_page_url(bundle: Dict[str, Any], base_url: str) -> Optional[str]:
+    """The URL of a search Bundle's next page, addressed to `base_url`.
+
+    HAPI writes absolute paging links with its advertised public address
+    (`hapi.fhir.server_address`). From inside the compose network that address
+    can be unreachable, or can round-trip through nginx. A page is just the
+    FHIR base plus the link's query string, so keep the query and send it to
+    the base URL the caller already talks to. Never follow the link as given.
+    """
+    link = next(
+        (item.get("url") for item in bundle.get("link") or [] if item.get("relation") == "next"),
+        None,
+    )
+    if not link:
+        return None
+    query = urlsplit(link).query
+    return f"{base_url.rstrip('/')}?{query}" if query else None
+
+
 def get_hapi_client() -> HAPIFHIRClient:
     """
     Get HAPI FHIR client instance for dependency injection.
