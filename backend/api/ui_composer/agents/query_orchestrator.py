@@ -12,6 +12,7 @@ import json
 
 from .fhir_query_builder import QueryPlan, QueryNode
 from .fhir_http_client import FHIRHTTPClient
+from services.hapi_fhir_client import next_page_url
 
 logger = logging.getLogger(__name__)
 
@@ -241,38 +242,24 @@ class QueryOrchestrator:
     
     async def _fetch_remaining_pages(self, result: QueryResult, initial_bundle: Dict[str, Any], params: Dict[str, Any]):
         """Fetch remaining pages of results"""
-        next_link = None
-        for link in initial_bundle.get("link", []):
-            if link.get("relation") == "next":
-                next_link = link.get("url")
-                break
-        
-        pages_fetched = 1
         max_pages = 5  # Limit to prevent excessive fetching
-        
-        while next_link and pages_fetched < max_pages:
-            async with FHIRHTTPClient() as client:
-                # Extract the full URL or construct from relative
-                if next_link.startswith("http"):
-                    response = await client.client.get(next_link)
-                    next_bundle = response.json()
-                else:
-                    # Parse parameters from next link
-                    # This is simplified - in production, parse the URL properly
-                    next_bundle = await client.search_resources(result.resource_type, params)
-                
-                if next_bundle.get("entry"):
-                    result.resources.extend([e["resource"] for e in next_bundle["entry"]])
-                
-                # Find next link
-                next_link = None
-                for link in next_bundle.get("link", []):
-                    if link.get("relation") == "next":
-                        next_link = link.get("url")
-                        break
-                
+        pages_fetched = 1
+        bundle = initial_bundle
+
+        async with FHIRHTTPClient() as client:
+            while pages_fetched < max_pages:
+                # Addressed to our own base, not the host written in the link
+                next_url = next_page_url(bundle, client.base_url)
+                if not next_url:
+                    break
+                response = await client.client.get(next_url)
+                response.raise_for_status()
+                bundle = response.json()
+                result.resources.extend(
+                    e["resource"] for e in bundle.get("entry") or [] if e.get("resource")
+                )
                 pages_fetched += 1
-    
+
     def _extract_field_value(self, resource: Dict[str, Any], field_path: str) -> Optional[str]:
         """Extract value from nested field path"""
         parts = field_path.split(".")

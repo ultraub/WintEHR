@@ -42,6 +42,8 @@ import sys
 from collections import defaultdict
 from typing import Dict, Iterable, List, Optional
 
+from urllib.parse import urlsplit
+
 import httpx
 
 DEFAULT_HAPI_URL = os.getenv("HAPI_FHIR_URL", "http://hapi-fhir:8080/fhir")
@@ -75,7 +77,9 @@ def _iter_visual_plan_definitions(client: httpx.Client, hapi_url: str) -> Iterab
             (link.get("url") for link in bundle.get("link", []) if link.get("relation") == "next"),
             None,
         )
-        url = next_url
+        # HAPI writes the link with its advertised public address, which may
+        # not be reachable from here: keep the query, send it to hapi_url.
+        url = f"{hapi_url}?{urlsplit(next_url).query}" if next_url else None
         params = None
 
 
