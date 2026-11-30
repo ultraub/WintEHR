@@ -1,0 +1,120 @@
+"""OMOP database: creation, CDM DDL, and the worker's own `sync` schema.
+
+The CDM tables come from the official OHDSI DDL (ddl/, Apache-2.0, from
+github.com/OHDSI/CommonDataModel, v5.4 PostgreSQL), applied unmodified with
+`@cdmDatabaseSchema` set to `cdm`. Foreign-key constraints are not applied:
+rows arrive incrementally and in no fixed order.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
+
+import asyncpg
+
+logger = logging.getLogger(__name__)
+
+DDL_DIR = Path(__file__).parent / "ddl"
+CDM_SCHEMA = "cdm"
+LOCK_KEY = 7411001  # pg advisory lock: one sync at a time
+
+SYNC_DDL = """
+CREATE SCHEMA IF NOT EXISTS sync;
+CREATE SEQUENCE IF NOT EXISTS sync.omop_id_seq;
+-- FHIR ids are strings, OMOP ids are integers: this is the crosswalk. `part`
+-- separates several rows made from one resource (panel components).
+CREATE TABLE IF NOT EXISTS sync.id_map (
+    resource_type text NOT NULL,
+    fhir_id       text NOT NULL,
+    omop_table    text NOT NULL,
+    part          text NOT NULL DEFAULT '',
+    omop_id       integer NOT NULL,
+    PRIMARY KEY (resource_type, fhir_id, omop_table, part)
+);
+CREATE INDEX IF NOT EXISTS id_map_by_omop ON sync.id_map (omop_table, omop_id);
+CREATE TABLE IF NOT EXISTS sync.watermark (
+    resource_type text PRIMARY KEY,
+    last_updated  timestamptz NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sync.run (
+    run_id      bigserial PRIMARY KEY,
+    kind        text NOT NULL,
+    started_at  timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    status      text NOT NULL DEFAULT 'running',
+    counts      jsonb NOT NULL DEFAULT '{}'::jsonb,
+    error       text
+);
+CREATE TABLE IF NOT EXISTS sync.unmapped (
+    system        text NOT NULL,
+    code          text NOT NULL,
+    resource_type text NOT NULL,
+    display       text,
+    occurrences   integer NOT NULL DEFAULT 0,
+    last_seen     timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (system, code, resource_type)
+);
+CREATE TABLE IF NOT EXISTS sync.meta (key text PRIMARY KEY, value text);
+"""
+
+
+def _with_database(url: str, name: str) -> str:
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(path=f"/{name}"))
+
+
+async def ensure_database(url: str) -> None:
+    """Create the target database if it is missing (needs CREATEDB)."""
+    name = urlsplit(url).path.lstrip("/")
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        raise ValueError(f"unsupported database name {name!r}")
+    admin = await asyncpg.connect(_with_database(url, "postgres"))
+    try:
+        if not await admin.fetchval("SELECT 1 FROM pg_database WHERE datname = $1", name):
+            await admin.execute(f'CREATE DATABASE "{name}"')
+            logger.info("created database %s", name)
+    finally:
+        await admin.close()
+
+
+async def ensure_schema(conn: asyncpg.Connection) -> None:
+    await conn.execute(SYNC_DDL)
+    await conn.execute(f"CREATE SCHEMA IF NOT EXISTS {CDM_SCHEMA}")
+    if await conn.fetchval("SELECT to_regclass('cdm.person')") is None:
+        async with conn.transaction():
+            await conn.execute((DDL_DIR / "OMOPCDM_postgresql_5.4_ddl.sql").read_text()
+                               .replace("@cdmDatabaseSchema", CDM_SCHEMA))
+            await conn.execute((DDL_DIR / "OMOPCDM_postgresql_5.4_primary_keys.sql").read_text()
+                               .replace("@cdmDatabaseSchema", CDM_SCHEMA))
+        logger.info("created OMOP CDM v5.4 tables in schema %s", CDM_SCHEMA)
+
+
+async def ensure_indices(conn: asyncpg.Connection) -> None:
+    """The official index set, applied once (after the vocabulary is loaded)."""
+    if await get_meta(conn, "indices_applied"):
+        return
+    sql = (DDL_DIR / "OMOPCDM_postgresql_5.4_indices.sql").read_text().replace("@cdmDatabaseSchema", CDM_SCHEMA)
+    for statement in sql.split(";"):
+        lines = [l for l in statement.splitlines() if l.strip() and not l.strip().startswith("--")]
+        text = "\n".join(lines).strip()
+        # CLUSTER rewrites each table; it is an optimisation, not needed here.
+        if not text or text.upper().startswith("CLUSTER"):
+            continue
+        await conn.execute(text)
+    await conn.execute(
+        "CREATE INDEX IF NOT EXISTS concept_vocab_code ON cdm.concept (vocabulary_id, concept_code)")
+    await set_meta(conn, "indices_applied", "1")
+    logger.info("applied CDM indices")
+
+
+async def get_meta(conn: asyncpg.Connection, key: str):
+    return await conn.fetchval("SELECT value FROM sync.meta WHERE key = $1", key)
+
+
+async def set_meta(conn: asyncpg.Connection, key: str, value: str) -> None:
+    await conn.execute(
+        "INSERT INTO sync.meta (key, value) VALUES ($1, $2) "
+        "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", key, value)
