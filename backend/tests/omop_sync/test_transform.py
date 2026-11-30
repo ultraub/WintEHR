@@ -207,3 +207,68 @@ def test_codings_in_finds_codes_and_quantity_units_anywhere():
     found = set(codings_in({"code": cc(LOINC, "2339-0"),
                             "component": [{"valueQuantity": {"value": 1, "system": UCUM, "code": "mg/dL"}}]}))
     assert {(LOINC, "2339-0"), (UCUM, "mg/dL")} <= found
+
+
+# ---------------------------------------------------------------- MI-CDM
+
+from omop_sync.transform import imaging_study  # noqa: E402
+
+DCM = "http://dicom.nema.org/resources/ontology/DCM"
+CID29 = "http://dicom.nema.org/medical/dicom/current/output/chtml/part16/sect_CID_29.html"
+VOCAB.update({
+    (DCM, "CT"): (0, 2128009190, "Measurement"),     # MI-CDM DICOM concepts are non-standard
+    (CID29, "CR"): (0, 2128009189, "Measurement"),
+    (SNOMED, "51185008"): (4000010, 4000010, "Spec Anatomic Site"),
+    (SNOMED, "399208008"): (4000011, 4000011, "Procedure"),
+})
+
+
+def study(**overrides):
+    base = {
+        "id": "s1", "subject": {"reference": "Patient/p1"}, "encounter": {"reference": "Encounter/e1"},
+        "started": "2022-09-23T23:50:38+00:00", "status": "available",
+        "identifier": [{"system": "urn:ietf:rfc:3986", "value": "urn:oid:1.2.840.1"}],
+        "endpoint": [{"reference": "Endpoint/ep1"}],
+        "procedureCode": [cc(SNOMED, "399208008", "Plain chest X-ray")],
+        "series": [
+            {"uid": "1.2.840.1.1", "modality": {"system": CID29, "code": "CR"},
+             "bodySite": {"system": SNOMED, "code": "51185008"}, "started": "2022-09-24T00:10:00+00:00"},
+            {"uid": "1.2.840.1.2", "modality": {"system": DCM, "code": "CT"}},
+        ]}
+    base.update(overrides)
+    return base
+
+
+def test_imaging_study_becomes_one_image_occurrence_per_series():
+    c = Context(lookup, endpoints={"ep1": {"address": "http://host/dicom/studies/x/metadata"}})
+    procedure_row, first, second = imaging_study(study(), c)
+    own = Ref("ImagingStudy", "s1", "procedure_occurrence")
+    assert procedure_row.table == "procedure_occurrence" and procedure_row.key == own
+    assert procedure_row.values["procedure_concept_id"] == 4000011
+    assert first.table == "image_occurrence" and first.key == Ref("ImagingStudy", "s1", "image_occurrence", "1.2.840.1.1")
+    v = first.values
+    assert (v["image_study_uid"], v["image_series_uid"]) == ("1.2.840.1", "1.2.840.1.1")
+    assert (v["modality_concept_id"], v["anatomic_site_concept_id"]) == (2128009189, 4000010)
+    assert v["procedure_occurrence_id"] == own and v["person_id"] == PERSON and v["visit_occurrence_id"] == VISIT
+    assert v["image_occurrence_date"] == date(2022, 9, 24)          # the series' own start
+    assert v["wadors_uri"] == "http://host/dicom/studies/x/metadata"  # as the Endpoint records it
+    assert second.values["modality_concept_id"] == 2128009190
+    assert second.values["anatomic_site_concept_id"] is None and second.values["image_occurrence_date"] == date(2022, 9, 23)
+
+
+def test_configured_wado_base_builds_a_series_url():
+    c = Context(lookup, wado_base_url="https://pacs.example.org/dicom-web/")
+    rows = imaging_study(study(), c)
+    assert rows[1].values["wadors_uri"] == "https://pacs.example.org/dicom-web/studies/1.2.840.1/series/1.2.840.1.1"
+
+
+def test_unknown_modality_is_zero_and_recorded():
+    c = ctx()
+    rows = imaging_study(study(series=[{"uid": "1.9", "modality": {"system": DCM, "code": "ZZ", "display": "Odd"}}]), c)
+    assert rows[1].values["modality_concept_id"] == 0
+    assert (DCM, "ZZ", "ImagingStudy.modality") in c.unmapped
+
+
+def test_study_without_a_uid_is_skipped():
+    c = ctx()
+    assert imaging_study(study(identifier=[]), c) == [] and sum(c.skipped.values()) == 1

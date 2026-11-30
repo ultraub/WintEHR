@@ -42,6 +42,7 @@ SYSTEM_TO_VOCABULARY = {
     "https://www.cms.gov/Medicare/Coding/HCPCSReleaseCodeSets": "HCPCS",
     "http://unitsofmeasure.org": "UCUM",
     "http://dicom.nema.org/resources/ontology/DCM": "DICOM",
+    "http://dicom.nema.org/medical/dicom/current/output/chtml/part16/sect_CID_29.html": "DICOM",
 }
 
 

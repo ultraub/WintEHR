@@ -127,6 +127,47 @@ async def delete_mapped(conn: asyncpg.Connection, mappings: Sequence[Any]) -> in
     return total
 
 
+LINK_IMAGING_SQL = """
+WITH own AS (
+    SELECT p.* FROM cdm.procedure_occurrence p
+    JOIN sync.id_map m ON m.omop_table = 'procedure_occurrence' AND m.omop_id = p.procedure_occurrence_id
+    WHERE m.resource_type = 'ImagingStudy'
+), matched AS (
+    SELECT own.procedure_occurrence_id AS own_id, (
+        SELECT p2.procedure_occurrence_id
+        FROM cdm.procedure_occurrence p2
+        JOIN sync.id_map m2 ON m2.omop_table = 'procedure_occurrence'
+             AND m2.omop_id = p2.procedure_occurrence_id AND m2.resource_type = 'Procedure'
+        WHERE p2.person_id = own.person_id
+          AND p2.visit_occurrence_id IS NOT DISTINCT FROM own.visit_occurrence_id
+          AND p2.procedure_source_value = own.procedure_source_value
+          AND p2.procedure_date = own.procedure_date
+        ORDER BY abs(extract(epoch FROM (p2.procedure_datetime - own.procedure_datetime))),
+                 p2.procedure_occurrence_id
+        LIMIT 1) AS existing_id
+    FROM own
+), repointed AS (
+    UPDATE cdm.image_occurrence i SET procedure_occurrence_id = matched.existing_id
+    FROM matched WHERE i.procedure_occurrence_id = matched.own_id AND matched.existing_id IS NOT NULL
+    RETURNING matched.own_id
+)
+DELETE FROM cdm.procedure_occurrence WHERE procedure_occurrence_id IN (SELECT own_id FROM repointed)
+"""
+
+
+async def link_imaging_procedures(conn: asyncpg.Connection) -> Dict[str, int]:
+    """Point image rows at the procedure that came from the FHIR Procedure for
+    the same patient, visit, code and day, and drop the study's own duplicate.
+    A study with no such Procedure keeps the procedure row made from it."""
+    async with conn.transaction():
+        result = await conn.execute(LINK_IMAGING_SQL)
+    own = await conn.fetchval(
+        "SELECT count(DISTINCT i.procedure_occurrence_id) FROM cdm.image_occurrence i JOIN sync.id_map m "
+        "ON m.omop_table = 'procedure_occurrence' AND m.omop_id = i.procedure_occurrence_id "
+        "WHERE m.resource_type = 'ImagingStudy'")
+    return {"linked_to_existing_procedure": int(result.split()[-1]), "kept_own_procedure": own}
+
+
 OBSERVATION_PERIOD_SQL = """
 TRUNCATE cdm.observation_period;
 INSERT INTO cdm.observation_period

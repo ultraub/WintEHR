@@ -48,6 +48,7 @@ data; add DICOM for imaging.
 | Encounter | `visit_occurrence` |
 | Condition, Procedure, Observation, AllergyIntolerance | routed by concept domain (below) |
 | MedicationRequest, MedicationAdministration, Immunization | `drug_exposure` (unless the domain says otherwise) |
+| ImagingStudy | MI-CDM `image_occurrence`, one row per series (below) |
 | (derived) | `observation_period`: one per person, first to last event |
 
 Rules worth knowing (all in `backend/omop_sync/transform.py`):
@@ -68,6 +69,29 @@ Rules worth knowing (all in `backend/omop_sync/transform.py`):
 - **`entered-in-error`** resources produce no rows, and rows made from them
   earlier are removed.
 
+## Imaging (MI-CDM)
+
+The medical imaging extension (Park et al. 2024; reference implementation
+`paulnagy/DICOM2OMOP`) adds two tables, created in schema `cdm` from
+`backend/omop_sync/micdm/micdm.sql`. Sources and attribution are in
+`backend/omop_sync/micdm/README.md`.
+
+- **`image_occurrence`**: one row per ImagingStudy series, with the study
+  and series UIDs, the series date, the body site and the modality.
+- **Modality concepts** come from the reference implementation's custom
+  DICOM concepts (`micdm/dicom_concepts.csv`, ids above 2.1 billion,
+  non-standard). They are added after the vocabulary load unless the
+  vocabulary already has DICOM concepts.
+- **The procedure link.** `procedure_occurrence_id` is required. The image
+  rows point at the procedure made from the FHIR Procedure with the same
+  patient, visit, code and day when there is one; otherwise at a procedure
+  row made from the study itself.
+- **`wadors_uri`** is `OMOP_WADO_BASE_URL` + `/studies/<uid>/series/<uid>`
+  when that is set, else the address on the study's Endpoint resource.
+- **`image_feature`** is created and left empty. WintEHR has no findings
+  derived from images: its imaging reports are narrative and the DICOM files
+  are synthetic.
+
 ## Ids, updates and deletes
 
 - `sync.id_map` maps `(resource type, FHIR id, table, part)` to an integer
@@ -84,7 +108,7 @@ Rules worth knowing (all in `backend/omop_sync/transform.py`):
 
 ## Not built yet
 
-- MI-CDM imaging tables (`image_occurrence`, `image_feature`) from ImagingStudy.
+- `image_feature` rows (nothing in WintEHR to derive them from yet).
 - `location`, `note`, `device_exposure` from Device, `cost` / `payer_plan_period`.
 - `condition_era`, `drug_era`, `dose_era`.
 - A status page in the UI and a Command Center job for on-demand runs.

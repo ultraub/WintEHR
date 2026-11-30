@@ -29,7 +29,7 @@ logger = logging.getLogger("omop_sync")
 
 CDM_TABLES = ["person", "death", "provider", "care_site", "visit_occurrence", "condition_occurrence",
               "drug_exposure", "procedure_occurrence", "measurement", "observation",
-              "device_exposure", "observation_period"]
+              "device_exposure", "observation_period", "image_occurrence", "image_feature"]
 # Concept ids the transforms hard-code, checked against the loaded vocabulary.
 EXPECTED_CONCEPTS = {
     32817: "EHR", 32838: "EHR prescription", 32818: "EHR administration record",
@@ -88,7 +88,10 @@ async def sync_once(cfg: Config, conn: asyncpg.Connection, full: bool = False,
         async for batch in fhir.pages(http, cfg.hapi_url, "Medication", {}, cfg.page_size):
             medications.update({m["id"]: m for m in batch})
             await lookup.warm(pair for m in batch for pair in codings_in(m))
-        ctx = Context(lookup.get, medications)
+        endpoints: Dict[str, Dict[str, Any]] = {}
+        async for batch in fhir.pages(http, cfg.hapi_url, "Endpoint", {}, cfg.page_size):
+            endpoints.update({e["id"]: e for e in batch})
+        ctx = Context(lookup.get, medications, endpoints, cfg.wado_base_url)
 
         for resource_type in types or list(TRANSFORMS):
             transform = TRANSFORMS[resource_type]
@@ -110,6 +113,8 @@ async def sync_once(cfg: Config, conn: asyncpg.Connection, full: bool = False,
                 "INSERT INTO sync.watermark (resource_type, last_updated) VALUES ($1, $2) "
                 "ON CONFLICT (resource_type) DO UPDATE SET last_updated = EXCLUDED.last_updated",
                 resource_type, started - timedelta(minutes=5))
+            if resource_type == "ImagingStudy":
+                stats.update(await load.link_imaging_procedures(conn))
             if since is None:
                 # A full pass must have read everything HAPI holds; say so if not.
                 stats["in_hapi"] = await fhir.count(http, cfg.hapi_url, resource_type)
@@ -185,6 +190,7 @@ async def run_forever(cfg: Config) -> None:
                                    "Run `python -m omop_sync load-vocab`.", cfg.vocab_dir)
                 else:
                     await db.ensure_indices(conn)
+                    await db.ensure_dicom_concepts(conn)
                     await locked(conn, lambda: sync_once(cfg, conn))
                     now = datetime.now(timezone.utc)
                     if now.hour == cfg.reconcile_hour_utc and last_reconcile != now.date():
@@ -219,10 +225,12 @@ async def main(argv: Optional[List[str]] = None) -> int:
         elif args.command == "load-vocab":
             print(json.dumps(await vocab.load(conn, cfg.vocab_dir, force=args.force)))
             await db.ensure_indices(conn)
+            await db.ensure_dicom_concepts(conn)
             for problem in await check_concepts(conn):
                 print("WARNING", problem)
         elif args.command == "sync":
             await db.ensure_indices(conn)
+            await db.ensure_dicom_concepts(conn)
             types = [t.strip() for t in args.types.split(",")] if args.types else None
             unknown = [t for t in types or [] if t not in TRANSFORMS]
             if unknown:

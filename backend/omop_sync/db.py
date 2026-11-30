@@ -18,6 +18,7 @@ import asyncpg
 logger = logging.getLogger(__name__)
 
 DDL_DIR = Path(__file__).parent / "ddl"
+MICDM_DIR = Path(__file__).parent / "micdm"
 CDM_SCHEMA = "cdm"
 LOCK_KEY = 7411001  # pg advisory lock: one sync at a time
 
@@ -90,6 +91,36 @@ async def ensure_schema(conn: asyncpg.Connection) -> None:
             await conn.execute((DDL_DIR / "OMOPCDM_postgresql_5.4_primary_keys.sql").read_text()
                                .replace("@cdmDatabaseSchema", CDM_SCHEMA))
         logger.info("created OMOP CDM v5.4 tables in schema %s", CDM_SCHEMA)
+    await conn.execute((MICDM_DIR / "micdm.sql").read_text())
+
+
+async def ensure_dicom_concepts(conn: asyncpg.Connection) -> int:
+    """Add the MI-CDM custom DICOM concepts when the vocabulary has none.
+
+    Called after the vocabulary is loaded (a reload truncates `concept`).
+    Skipped when any DICOM concept exists, so a bundle that brings its own
+    DICOM vocabulary is left alone."""
+    if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM cdm.concept WHERE vocabulary_id = 'DICOM')"):
+        return 0
+    path = MICDM_DIR / "dicom_concepts.csv"
+    with path.open(newline="", encoding="utf-8") as handle:
+        header = handle.readline().strip().split(",")
+    async with conn.transaction():
+        await conn.execute(
+            "INSERT INTO cdm.vocabulary (vocabulary_id, vocabulary_name, vocabulary_reference, "
+            "vocabulary_version, vocabulary_concept_id) SELECT 'DICOM', "
+            "'DICOM attributes and value sets (MI-CDM custom concepts)', "
+            "'https://github.com/paulnagy/DICOM2OMOP', 'omop_table_staging_v5', 0 "
+            "WHERE NOT EXISTS (SELECT 1 FROM cdm.vocabulary WHERE vocabulary_id = 'DICOM')")
+        await conn.execute(
+            "INSERT INTO cdm.concept_class (concept_class_id, concept_class_name, concept_class_concept_id) "
+            "SELECT c, c, 0 FROM unnest(ARRAY['DICOM Attributes', 'DICOM Value Sets']) AS c "
+            "WHERE NOT EXISTS (SELECT 1 FROM cdm.concept_class WHERE concept_class_id = c)")
+        result = await conn.copy_to_table("concept", schema_name=CDM_SCHEMA, source=str(path),
+                                          columns=header, format="csv", header=True)
+    count = int(result.split()[-1])
+    logger.info("loaded %s MI-CDM DICOM concepts", count)
+    return count
 
 
 async def ensure_indices(conn: asyncpg.Connection) -> None:

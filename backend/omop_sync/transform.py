@@ -68,9 +68,13 @@ class Context:
     """What a transform needs besides the resource: concepts and medications."""
 
     def __init__(self, lookup: Callable[[Optional[str], Optional[str], Optional[str]], Concept],
-                 medications: Optional[Dict[str, Dict[str, Any]]] = None):
+                 medications: Optional[Dict[str, Dict[str, Any]]] = None,
+                 endpoints: Optional[Dict[str, Dict[str, Any]]] = None,
+                 wado_base_url: Optional[str] = None):
         self.lookup = lookup
         self.medications = medications or {}
+        self.endpoints = endpoints or {}
+        self.wado_base_url = (wado_base_url or "").rstrip("/") or None
         self.unmapped: Dict[Tuple[str, str, str], List[Any]] = {}
         self.skipped: Dict[str, int] = {}
 
@@ -500,6 +504,70 @@ def allergy(resource: Dict[str, Any], ctx: Context) -> List[Row]:
                         "Observation", person, start, visit=_visit(resource.get("encounter"))))]
 
 
+def _uid(value: Optional[str]) -> Optional[str]:
+    return value[len("urn:oid:"):] if value and value.startswith("urn:oid:") else value or None
+
+
+def imaging_study(resource: Dict[str, Any], ctx: Context) -> List[Row]:
+    """ImagingStudy -> MI-CDM `image_occurrence`, one row per series.
+
+    `image_occurrence.procedure_occurrence_id` is required, so the study also
+    yields a procedure row of its own. After loading, the worker repoints the
+    image rows at the procedure made from the matching FHIR Procedure when
+    there is one, and drops this one (load.link_imaging_procedures).
+    `image_feature` is not populated: WintEHR holds no image-derived findings.
+    """
+    if _entered_in_error(resource):
+        return []
+    person = _person(resource.get("subject"))
+    started = parse_dt(resource.get("started"))
+    study_uid = next((_uid(i.get("value")) for i in resource.get("identifier") or [] if i.get("value")), None)
+    if person is None or started is None or not study_uid:
+        return ctx.skip("ImagingStudy", "no patient, no start or no study UID")
+    visit = _visit(resource.get("encounter"))
+    fid = resource["id"]
+    code = ctx.concept((resource.get("procedureCode") or [None])[0], "ImagingStudy")
+    procedure_ref = Ref("ImagingStudy", fid, "procedure_occurrence")
+    rows = [Row("procedure_occurrence", procedure_ref, {
+        "person_id": person, "visit_occurrence_id": visit,
+        # The code may belong to another domain; it is kept here regardless,
+        # because the image rows need a procedure to hang from.
+        "procedure_concept_id": code.concept_id if code.domain_id == "Procedure" else 0,
+        "procedure_date": started.date(), "procedure_datetime": started,
+        "procedure_type_concept_id": TYPE_EHR,
+        "procedure_source_value": _clip(code.source_value),
+        "procedure_source_concept_id": code.source_concept_id,
+    })]
+    endpoint = (ctx.endpoints.get(((resource.get("endpoint") or [{}])[0].get("reference") or "").rpartition("/")[2]) or {})
+    for index, series in enumerate(resource.get("series") or []):
+        series_uid = _uid(series.get("uid"))
+        if not series_uid:
+            ctx.skip("ImagingStudy", "series without a UID")
+            continue
+        modality = series.get("modality") or {}
+        # DICOM concepts are non-standard, so the id is the source concept's.
+        modality_concept = ctx.lookup(modality.get("system"), modality.get("code"), modality.get("display"))
+        if not (modality_concept.concept_id or modality_concept.source_concept_id) and modality.get("code"):
+            entry = ctx.unmapped.setdefault((modality.get("system") or "", modality["code"], "ImagingStudy.modality"),
+                                            [modality.get("display"), 0])
+            entry[1] += 1
+        site = series.get("bodySite") or {}
+        site_concept = ctx.lookup(site.get("system"), site.get("code"), site.get("display")) if site.get("code") else None
+        if ctx.wado_base_url:
+            uri = f"{ctx.wado_base_url}/studies/{study_uid}/series/{series_uid}"
+        else:
+            uri = endpoint.get("address")  # as recorded on the study's Endpoint
+        rows.append(Row("image_occurrence", Ref("ImagingStudy", fid, "image_occurrence", series_uid), {
+            "person_id": person, "procedure_occurrence_id": procedure_ref, "visit_occurrence_id": visit,
+            "anatomic_site_concept_id": (site_concept.concept_id or None) if site_concept else None,
+            "wadors_uri": uri, "local_path": None,
+            "image_occurrence_date": (parse_dt(series.get("started")) or started).date(),
+            "image_study_uid": study_uid, "image_series_uid": series_uid,
+            "modality_concept_id": modality_concept.concept_id or modality_concept.source_concept_id,
+        }))
+    return rows
+
+
 # Order matters only for readability; references resolve in any order.
 TRANSFORMS: Dict[str, Callable[[Dict[str, Any], Context], List[Row]]] = {
     "Practitioner": practitioner,
@@ -513,6 +581,7 @@ TRANSFORMS: Dict[str, Callable[[Dict[str, Any], Context], List[Row]]] = {
     "Immunization": immunization,
     "AllergyIntolerance": allergy,
     "Observation": observation,
+    "ImagingStudy": imaging_study,  # after Procedure: its rows link to procedures
 }
 
 

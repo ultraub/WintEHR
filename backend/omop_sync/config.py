@@ -23,6 +23,7 @@ class Config:
     reconcile_hour_utc: int
     page_size: int
     hapi_timeout: float
+    wado_base_url: str
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -34,4 +35,5 @@ class Config:
             reconcile_hour_utc=int(os.getenv("OMOP_RECONCILE_HOUR_UTC", "7")),
             page_size=int(os.getenv("OMOP_SYNC_PAGE_SIZE", "500")),
             hapi_timeout=float(os.getenv("OMOP_HAPI_TIMEOUT", "120")),
+            wado_base_url=os.getenv("OMOP_WADO_BASE_URL", "").rstrip("/"),
         )

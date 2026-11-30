@@ -500,6 +500,7 @@ services:
       - HAPI_FHIR_URL=http://hapi-fhir:8080/fhir
       - OMOP_SYNC_INTERVAL_SECONDS=${OMOP_SYNC_INTERVAL_SECONDS:-3600}
       - OMOP_RECONCILE_HOUR_UTC=${OMOP_RECONCILE_HOUR_UTC:-7}
+      - OMOP_WADO_BASE_URL=${OMOP_WADO_BASE_URL:-}
       - OMOP_VOCAB_DIR=/vocab
     volumes:
       # An Athena vocabulary bundle (never committed: some of it is licensed).
