@@ -1,4 +1,10 @@
-"""Reading from HAPI: paged searches, addressed to the internal base URL."""
+"""Reading from HAPI: offset-paged searches against the internal base URL.
+
+Paging uses `_offset`, not the Bundle's `next` link. Found live: with this
+deployment's HAPI settings a search followed through its `next` links stops
+after 2,500 results, with no error and no further link, while `_offset`
+returns every row. Sorting by `_id` keeps the order stable between pages.
+"""
 
 from __future__ import annotations
 
@@ -7,36 +13,38 @@ from typing import Any, AsyncIterator, Dict, List, Optional
 
 import httpx
 
-from services.hapi_fhir_client import next_page_url
-
-# HAPI reuses a recent search's results unless told not to.
 HEADERS = {"Accept": "application/fhir+json", "Cache-Control": "no-cache"}
 
 
 async def pages(http: httpx.AsyncClient, base_url: str, resource_type: str,
-                params: Dict[str, Any]) -> AsyncIterator[List[Dict[str, Any]]]:
-    url: Optional[str] = f"{base_url}/{resource_type}"
-    query: Optional[Dict[str, Any]] = params
-    while url:
-        response = await http.get(url, params=query, headers=HEADERS)
+                params: Dict[str, Any], page_size: int = 500) -> AsyncIterator[List[Dict[str, Any]]]:
+    offset = 0
+    while True:
+        query = {**params, "_count": page_size, "_offset": offset, "_sort": "_id"}
+        response = await http.get(f"{base_url}/{resource_type}", params=query, headers=HEADERS)
         response.raise_for_status()
-        bundle = response.json()
-        resources = [e["resource"] for e in bundle.get("entry") or []
+        entries = response.json().get("entry") or []
+        resources = [e["resource"] for e in entries
                      if (e.get("resource") or {}).get("resourceType") == resource_type]
         if resources:
             yield resources
-        url, query = next_page_url(bundle, base_url), None
+        if len(entries) < page_size:
+            return
+        offset += page_size
 
 
-def changed_since(since: Optional[datetime], page_size: int) -> Dict[str, Any]:
-    params: Dict[str, Any] = {"_count": page_size, "_sort": "_lastUpdated"}
-    if since is not None:
-        params["_lastUpdated"] = f"ge{since.isoformat()}"
-    return params
+def changed_since(since: Optional[datetime]) -> Dict[str, Any]:
+    return {"_lastUpdated": f"ge{since.isoformat()}"} if since is not None else {}
 
 
-async def all_ids(http: httpx.AsyncClient, base_url: str, resource_type: str, page_size: int = 1000) -> set:
+async def count(http: httpx.AsyncClient, base_url: str, resource_type: str) -> Optional[int]:
+    response = await http.get(f"{base_url}/{resource_type}", params={"_summary": "count"}, headers=HEADERS)
+    response.raise_for_status()
+    return response.json().get("total")
+
+
+async def all_ids(http: httpx.AsyncClient, base_url: str, resource_type: str, page_size: int = 500) -> set:
     ids = set()
-    async for batch in pages(http, base_url, resource_type, {"_count": page_size, "_elements": "id"}):
+    async for batch in pages(http, base_url, resource_type, {"_elements": "id"}, page_size):
         ids.update(r["id"] for r in batch)
     return ids

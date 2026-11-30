@@ -85,7 +85,7 @@ async def sync_once(cfg: Config, conn: asyncpg.Connection, full: bool = False,
     lookup = vocab.ConceptLookup(conn)
     async with httpx.AsyncClient(timeout=cfg.hapi_timeout) as http, Run(conn, "full" if full else "incremental") as run:
         medications: Dict[str, Dict[str, Any]] = {}
-        async for batch in fhir.pages(http, cfg.hapi_url, "Medication", {"_count": cfg.page_size}):
+        async for batch in fhir.pages(http, cfg.hapi_url, "Medication", {}, cfg.page_size):
             medications.update({m["id"]: m for m in batch})
             await lookup.warm(pair for m in batch for pair in codings_in(m))
         ctx = Context(lookup.get, medications)
@@ -96,7 +96,7 @@ async def sync_once(cfg: Config, conn: asyncpg.Connection, full: bool = False,
                 "SELECT last_updated FROM sync.watermark WHERE resource_type = $1", resource_type)
             started = datetime.now(timezone.utc)
             stats = {"read": 0}
-            async for batch in fhir.pages(http, cfg.hapi_url, resource_type, fhir.changed_since(since, cfg.page_size)):
+            async for batch in fhir.pages(http, cfg.hapi_url, resource_type, fhir.changed_since(since), cfg.page_size):
                 await lookup.warm(pair for r in batch for pair in codings_in(r))
                 rows = [row for resource in batch for row in transform(resource, ctx)]
                 async with conn.transaction():
@@ -110,6 +110,9 @@ async def sync_once(cfg: Config, conn: asyncpg.Connection, full: bool = False,
                 "INSERT INTO sync.watermark (resource_type, last_updated) VALUES ($1, $2) "
                 "ON CONFLICT (resource_type) DO UPDATE SET last_updated = EXCLUDED.last_updated",
                 resource_type, started - timedelta(minutes=5))
+            if since is None:
+                # A full pass must have read everything HAPI holds; say so if not.
+                stats["in_hapi"] = await fhir.count(http, cfg.hapi_url, resource_type)
             run.counts[resource_type] = stats
             await run.save()
             logger.info("%s: %s", resource_type, stats)
@@ -132,6 +135,11 @@ async def reconcile(cfg: Config, conn: asyncpg.Connection) -> Dict[str, int]:
     async with httpx.AsyncClient(timeout=cfg.hapi_timeout) as http, Run(conn, "reconcile") as run:
         for resource_type in TRANSFORMS:
             live = await fhir.all_ids(http, cfg.hapi_url, resource_type)
+            expected = await fhir.count(http, cfg.hapi_url, resource_type)
+            if expected is not None and len(live) < expected:
+                raise RuntimeError(
+                    f"{resource_type}: listed {len(live)} ids but HAPI reports {expected}; "
+                    "refusing to delete on an incomplete listing")
             known = await conn.fetch(
                 "SELECT resource_type, fhir_id, omop_table, part, omop_id FROM sync.id_map WHERE resource_type = $1",
                 resource_type)
