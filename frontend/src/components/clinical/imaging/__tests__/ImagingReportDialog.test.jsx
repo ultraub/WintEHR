@@ -17,8 +17,14 @@ vi.mock('../../../../contexts/FHIRResourceContext', () => ({ useFHIRResource: vi
 vi.mock('../../../../contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
 vi.mock('../../../base/BaseResourceDialog', () => ({
   __esModule: true,
-  default: ({ resource, mode, initialValues }) => (
-    <div data-testid="dialog" data-mode={mode} data-report={resource?.id || ''}>
+  default: ({ resource, mode, initialValues, showStepper, initialPreview, steps }) => (
+    <div
+      data-testid="dialog"
+      data-mode={mode}
+      data-report={resource?.id || ''}
+      data-stepper={showStepper ? String(steps.length) : 'off'}
+      data-initial-preview={String(Boolean(initialPreview))}
+    >
       {initialValues.impression}
     </div>
   ),
@@ -63,6 +69,9 @@ test('finds a report on the server that the LAB-only cache does not hold', async
   expect(dialog).toHaveAttribute('data-report', 'rpt-cxr');
   expect(dialog).toHaveAttribute('data-mode', 'edit');
   expect(dialog).toHaveTextContent('Impression of rpt-cxr');
+  // the report opens as the rendered report, with the three form steps behind Edit
+  expect(dialog).toHaveAttribute('data-initial-preview', 'true');
+  expect(dialog).toHaveAttribute('data-stepper', '3');
   expect(searchResources).toHaveBeenCalledWith(
     'DiagnosticReport',
     expect.objectContaining({ patient: 'pt-1' })
@@ -102,4 +111,5 @@ test('opens a blank create form when no report links to the study', async () => 
   const dialog = await screen.findByTestId('dialog');
   expect(dialog).toHaveAttribute('data-report', '');
   expect(dialog).toHaveAttribute('data-mode', 'add');
+  expect(dialog).toHaveAttribute('data-initial-preview', 'false');
 });
