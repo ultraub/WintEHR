@@ -107,6 +107,7 @@ Everything lives in [`docs/`](docs/INDEX.md). The short list:
 | Deploy it (dev, prod, a client VPC, Azure) | [DEPLOYMENT](docs/DEPLOYMENT.md) · [CLIENT_DEPLOYMENT](docs/CLIENT_DEPLOYMENT.md) · [AZURE_DEPLOYMENT](docs/AZURE_DEPLOYMENT.md) |
 | Configure it | [CONFIGURATION](docs/CONFIGURATION.md) |
 | Extend it with a module | [MODULES](docs/MODULES.md) |
+| Run your first FHIR and DICOMweb queries | [FIRST_QUERIES_TUTORIAL](docs/FIRST_QUERIES_TUTORIAL.md) |
 | Author CDS / CQL | [STUDENT_CQL_PRIMER](docs/STUDENT_CQL_PRIMER.md) |
 | Load real terminologies (UMLS) | [TERMINOLOGY_SETUP](docs/TERMINOLOGY_SETUP.md) |
 | Understand the security posture | [SECURITY](docs/SECURITY.md) |
