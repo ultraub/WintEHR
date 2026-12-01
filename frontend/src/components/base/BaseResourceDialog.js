@@ -55,6 +55,7 @@ const BaseResourceDialog = ({
   showStepper = false,
   steps = [],
   showPreview = true,
+  initialPreview = false, // open on the rendered preview (an existing record), not the form
   showCancel = true,
   renderPreview, // Custom preview render function
   
@@ -87,7 +88,7 @@ const BaseResourceDialog = ({
       setFormData(initialValues);
       setErrors({});
       setActiveStep(0);
-      setShowPreviewMode(false);
+      setShowPreviewMode(Boolean(initialPreview));
       setHasChanges(false);
       setJustSaved(false);
     }

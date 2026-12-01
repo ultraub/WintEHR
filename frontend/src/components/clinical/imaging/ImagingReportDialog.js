@@ -297,8 +297,12 @@ const ImagingReportDialog = ({
       showPreview={true}
       showCancel={true}
       renderPreview={renderPreview}
+      // An existing report opens as the rendered report; Edit leads to the form.
+      initialPreview={Boolean(existingReport)}
       
-      // Form steps configuration
+      // Form steps configuration. Without showStepper the base dialog never
+      // advances past step 0 and findings/impression are unreachable.
+      showStepper
       steps={[
         { 
           label: 'Study Review', 
