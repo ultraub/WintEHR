@@ -24,6 +24,7 @@ class Config:
     page_size: int
     hapi_timeout: float
     wado_base_url: str
+    reader_password: str
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -36,4 +37,5 @@ class Config:
             page_size=int(os.getenv("OMOP_SYNC_PAGE_SIZE", "500")),
             hapi_timeout=float(os.getenv("OMOP_HAPI_TIMEOUT", "120")),
             wado_base_url=os.getenv("OMOP_WADO_BASE_URL", "").rstrip("/"),
+            reader_password=os.getenv("OMOP_READER_PASSWORD", ""),
         )

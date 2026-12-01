@@ -45,6 +45,7 @@ async def connect(cfg: Config) -> asyncpg.Connection:
     await db.ensure_database(cfg.database_url)
     conn = await asyncpg.connect(cfg.database_url)
     await db.ensure_schema(conn)
+    await db.ensure_reader(conn, cfg.reader_password)
     return conn
 
 

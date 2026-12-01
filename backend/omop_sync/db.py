@@ -149,3 +149,38 @@ async def set_meta(conn: asyncpg.Connection, key: str, value: str) -> None:
     await conn.execute(
         "INSERT INTO sync.meta (key, value) VALUES ($1, $2) "
         "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value", key, value)
+
+
+READER_ROLE = "omop_reader"
+
+
+async def ensure_reader(conn: asyncpg.Connection, password: str) -> bool:
+    """Create or refresh the read-only role when OMOP_READER_PASSWORD is set.
+
+    The role can read the OMOP database and nothing else: CONNECT on other
+    databases is taken away from PUBLIC (the stack's own role is a superuser
+    and is unaffected). Needs CREATEROLE; a managed server that refuses is
+    logged and skipped, since the sync itself does not depend on it."""
+    if not password:
+        return False
+    try:
+        database = await conn.fetchval("SELECT current_database()")
+        if not await conn.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", READER_ROLE):
+            await conn.execute(f"CREATE ROLE {READER_ROLE} LOGIN")
+        await conn.execute(await conn.fetchval(
+            "SELECT format('ALTER ROLE %I PASSWORD %L CONNECTION LIMIT 10', $1::text, $2::text)",
+            READER_ROLE, password))
+        await conn.execute(f"ALTER ROLE {READER_ROLE} SET default_transaction_read_only = on")
+        await conn.execute(f"ALTER ROLE {READER_ROLE} SET statement_timeout = '5min'")
+        for other in await conn.fetch("SELECT datname FROM pg_database WHERE datname <> $1 AND NOT datistemplate",
+                                      database):
+            await conn.execute(f'REVOKE CONNECT ON DATABASE "{other["datname"]}" FROM PUBLIC')
+        await conn.execute(f'GRANT CONNECT ON DATABASE "{database}" TO {READER_ROLE}')
+        for schema in (CDM_SCHEMA, "sync"):
+            await conn.execute(f"GRANT USAGE ON SCHEMA {schema} TO {READER_ROLE}")
+            await conn.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {READER_ROLE}")
+            await conn.execute(f"ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT SELECT ON TABLES TO {READER_ROLE}")
+        return True
+    except asyncpg.PostgresError as exc:
+        logger.warning("could not set up the read-only role %s: %s", READER_ROLE, exc)
+        return False

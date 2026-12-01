@@ -106,6 +106,21 @@ The medical imaging extension (Park et al. 2024; reference implementation
 - `sync.run` logs every pass with per-type counts; `sync.unmapped` lists
   every code that found no standard concept.
 
+## Querying it
+
+- **Role.** Set `OMOP_READER_PASSWORD` and the worker creates `omop_reader`:
+  read-only (`default_transaction_read_only`), SELECT on schemas `cdm` and
+  `sync`, a five-minute statement timeout, ten connections, and no access to
+  any other database on the server. Use it for every person and tool; the
+  stack's own role is a superuser over the EHR data too.
+- **From outside.** Postgres publishes no port. The optional `omop-db-proxy`
+  service (`--profile omop-public`) publishes it on `OMOP_DB_PUBLIC_PORT`
+  (default 5433). **Limit that port to named source addresses in the host
+  firewall or cloud network rules before starting it.** The connection is
+  not encrypted unless Postgres is configured for TLS; this is synthetic
+  data, and the allow-list is the control.
+- CDM schema and vocabulary schema are both `cdm`.
+
 ## Not built yet
 
 - `image_feature` rows (nothing in WintEHR to derive them from yet).
