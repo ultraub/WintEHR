@@ -19,24 +19,33 @@ import {
 import { format, parseISO } from 'date-fns';
 import { DIAGNOSTIC_REPORT_STATUS_OPTIONS, getStudyDetails } from '../config/diagnosticReportDialogConfig';
 
-const DiagnosticReportFormFields = ({ 
-  formData, 
-  setFormData, 
-  errors = {}, 
+// Rendered inside BaseResourceDialog, which injects formData, errors,
+// onChange(field, value), disabled and activeStep. The older prop names
+// (setFormData, currentStep) still work for direct use.
+const DiagnosticReportFormFields = ({
+  formData = {},
+  setFormData,
+  onChange,
+  errors = {},
   study,
-  currentStep = 0 
+  activeStep,
+  currentStep = 0,
+  disabled = false
 }) => {
   const studyDetails = getStudyDetails(study);
+  const step = activeStep ?? currentStep;
 
   const handleChange = (field) => (event) => {
-    setFormData(prev => ({
-      ...prev,
-      [field]: event.target.value
-    }));
+    const value = event.target.value;
+    if (onChange) {
+      onChange(field, value);
+    } else if (setFormData) {
+      setFormData(prev => ({ ...prev, [field]: value }));
+    }
   };
 
   // Step 1: Study Information (Read-only display)
-  if (currentStep === 0) {
+  if (step === 0) {
     return (
       <Box>
         <Typography variant="h6" gutterBottom>
@@ -122,7 +131,7 @@ const DiagnosticReportFormFields = ({
   }
 
   // Step 2: Report Status and Findings
-  if (currentStep === 1) {
+  if (step === 1) {
     return (
       <Box>
         <Typography variant="h6" gutterBottom>
@@ -135,6 +144,7 @@ const DiagnosticReportFormFields = ({
             <Select
               value={formData.status || ''}
               onChange={handleChange('status')}
+              disabled={disabled}
               label="Report Status"
             >
               {DIAGNOSTIC_REPORT_STATUS_OPTIONS.map((option) => (
@@ -157,6 +167,7 @@ const DiagnosticReportFormFields = ({
             fullWidth
             value={formData.findings || ''}
             onChange={handleChange('findings')}
+            disabled={disabled}
             error={!!errors.findings}
             helperText={errors.findings || "Describe what was observed in the images"}
             placeholder="Detailed description of imaging findings..."
@@ -167,7 +178,7 @@ const DiagnosticReportFormFields = ({
   }
 
   // Step 3: Impression and Recommendations
-  if (currentStep === 2) {
+  if (step === 2) {
     return (
       <Box>
         <Typography variant="h6" gutterBottom>
@@ -182,6 +193,7 @@ const DiagnosticReportFormFields = ({
             fullWidth
             value={formData.impression || ''}
             onChange={handleChange('impression')}
+            disabled={disabled}
             error={!!errors.impression}
             helperText={errors.impression || "Summary and interpretation of findings"}
             placeholder="Clinical impression and diagnostic conclusions..."
@@ -194,6 +206,7 @@ const DiagnosticReportFormFields = ({
             fullWidth
             value={formData.recommendations || ''}
             onChange={handleChange('recommendations')}
+            disabled={disabled}
             error={!!errors.recommendations}
             helperText={errors.recommendations || "Follow-up actions or additional studies (optional)"}
             placeholder="Recommended follow-up studies or clinical actions..."
