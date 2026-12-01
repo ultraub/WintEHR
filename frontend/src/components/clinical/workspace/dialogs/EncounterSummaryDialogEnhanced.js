@@ -674,12 +674,14 @@ const EncounterSummaryDialogEnhanced = ({ open, onClose, encounter, patientId })
                     <List dense>
                       {encounter.participant.map((participant, idx) => {
                         const typeInfo = getParticipantTypeDisplay(participant);
+                        // 'default' (SPRF / untyped participants) is not a palette key
+                        const typeColor = theme.palette[typeInfo.color]?.main || theme.palette.grey[500];
                         return (
                           <ListItem key={idx}>
                             <ListItemIcon>
                               <Avatar sx={{ 
-                                bgcolor: alpha(theme.palette[typeInfo.color].main, 0.1),
-                                color: theme.palette[typeInfo.color].main
+                                bgcolor: alpha(typeColor, 0.1),
+                                color: typeColor
                               }}>
                                 {typeInfo.icon}
                               </Avatar>
