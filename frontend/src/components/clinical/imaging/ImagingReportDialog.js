@@ -38,7 +38,7 @@ const ImagingReportDialog = ({
   patientId,
   mode = 'add' // 'add' | 'edit' | 'view'
 }) => {
-  const { getPatientResources } = useFHIRResource();
+  const { getPatientResources, searchResources } = useFHIRResource();
   const { user } = useAuth();
   const [existingReport, setExistingReport] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -53,27 +53,37 @@ const ImagingReportDialog = ({
   const findExistingReport = async () => {
     setLoading(true);
     try {
-      // Look for DiagnosticReport resources linked to this ImagingStudy
-      const diagnosticReports = getPatientResources(patientId, 'DiagnosticReport') || [];
-      
-      // Find reports that reference this imaging study
-      const linkedReport = diagnosticReports.find(dr => {
-        // Check if the report references this ImagingStudy
-        const basedOn = dr.basedOn || [];
-        const hasImagingStudyRef = basedOn.some(ref => 
+      // Look for DiagnosticReport resources linked to this ImagingStudy.
+      // The patient-open warm only caches LAB reports, so search the server
+      // for this patient's reports and fall back to the cache if that fails.
+      let diagnosticReports = getPatientResources(patientId, 'DiagnosticReport') || [];
+      try {
+        const response = await searchResources('DiagnosticReport', {
+          patient: patientId,
+          _sort: '-date',
+          _count: 100
+        });
+        if (response?.resources?.length) {
+          diagnosticReports = response.resources;
+        }
+      } catch (searchError) {
+        // Keep the cached reports
+      }
+
+      // Prefer a report that links to this study; fall back to one with the
+      // same procedure code
+      const referencesStudy = dr =>
+        [...(dr.imagingStudy || []), ...(dr.basedOn || [])].some(ref =>
           ref.reference === `ImagingStudy/${study.id}` ||
           ref.reference === study.id
         );
-        
-        // Also check if the report has the same procedure code
-        const hasSameProcedure = dr.code?.coding?.some(coding =>
-          study.procedureCode?.[0]?.coding?.some(studyCoding =>
-            coding.code === studyCoding.code && coding.system === studyCoding.system
-          )
-        );
-        
-        return hasImagingStudyRef || hasSameProcedure;
-      });
+      const hasSameProcedure = dr => dr.code?.coding?.some(coding =>
+        study.procedureCode?.[0]?.coding?.some(studyCoding =>
+          coding.code === studyCoding.code && coding.system === studyCoding.system
+        )
+      );
+      const linkedReport = diagnosticReports.find(referencesStudy) ||
+        diagnosticReports.find(hasSameProcedure);
 
       setExistingReport(linkedReport || null);
     } catch (error) {
