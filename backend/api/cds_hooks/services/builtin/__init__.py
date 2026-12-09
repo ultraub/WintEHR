@@ -638,9 +638,11 @@ class OrderCompositionContextService(CDSService):
     recent activity from the patient record.
 
     Educational notes:
-    - Reads `context.selections` (a list of `Bundle/<id>#<rt>/<id>`
-      reference strings — the canonical CDS Hooks 2.0 format) and
-      resolves them back to entries in `context.draftOrders`. This
+    - Reads `context.selections` (a list of `<resourceType>/<id>`
+      strings, the FHIR ids of the selected orders per the order-select
+      hook; older WintEHR clients sent `Bundle/<id>#<rt>/<id>`, which is
+      still accepted) and resolves them back to entries in
+      `context.draftOrders`. This
       reference-resolution pattern is non-obvious from the spec wording
       and is the recommended starting point for students writing
       order-select services.
@@ -688,17 +690,21 @@ class OrderCompositionContextService(CDSService):
 
     @staticmethod
     def _resolve_selection(selection_ref: str, draft_orders: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Parse `Bundle/<bid>#<rt>/<id>` and find the matching entry.
+        """Parse a selection and find the matching draftOrders entry.
 
-        The reference format is fixed by CDS Hooks 2.0. Robust to
-        callers that pass malformed refs (returns None instead of
-        raising).
+        The order-select hook defines `selections` as the FHIR ids of the
+        selected orders, `<resourceType>/<id>` (cds-hooks.org example:
+        `MedicationRequest/103`). The legacy WintEHR form
+        `Bundle/<bid>#<rt>/<id>` is also accepted so older clients keep
+        working. Robust to malformed refs (returns None instead of raising).
         """
-        try:
-            _bundle_part, frag = selection_ref.split("#", 1)
-            rt, draft_id = frag.split("/", 1)
-        except (ValueError, AttributeError):
+        if not isinstance(selection_ref, str):
             return None
+        ref = selection_ref.split("#", 1)[1] if "#" in selection_ref else selection_ref
+        parts = ref.split("/")
+        if len(parts) != 2 or not all(parts):
+            return None
+        rt, draft_id = parts
         for entry in (draft_orders or {}).get("entry", []):
             r = entry.get("resource", {})
             if r.get("resourceType") == rt and r.get("id") == draft_id:

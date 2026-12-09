@@ -7,9 +7,11 @@
  *
  *   - `draftOrders`: a Bundle (type=collection) of in-progress order
  *     resources (ServiceRequest, MedicationRequest, Immunization, …)
- *   - `selections`: a list of references INTO that Bundle, identifying
- *     which entries the clinician is currently focused on. The
- *     reference format is `Bundle/<bundle-id>#<resourceType>/<draft-id>`.
+ *   - `selections`: the FHIR ids of the entries in that Bundle the
+ *     clinician is currently focused on, as `<resourceType>/<id>`
+ *     (the spec's example is `MedicationRequest/103`). Earlier builds
+ *     sent `Bundle/<bundle-id>#<resourceType>/<draft-id>`; the backend's
+ *     reference service still accepts that form from older clients.
  *
  * For the typical single-pick flow today, `selections` and
  * `draftOrders` are 1:1. The `focusedResources` parameter is provided
@@ -44,9 +46,7 @@ export function buildDraftOrderBundle(resources, { focusedResources } = {}) {
       const original = resources[i];
       return focused.includes(original) || focusedIds.has(resource.id);
     })
-    .map(({ resource }) =>
-      `Bundle/${bundleId}#${resource.resourceType}/${resource.id}`
-    );
+    .map(({ resource }) => `${resource.resourceType}/${resource.id}`);
 
   return {
     draftOrders: {

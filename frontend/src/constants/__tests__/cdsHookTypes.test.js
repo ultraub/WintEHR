@@ -47,4 +47,13 @@ describe('CDS hook types — one list, matching the backend engine', () => {
       expect(opt.label).toBeTruthy();
     }
   });
+
+  it('keeps medication-prescribe selectable and says it is deprecated', () => {
+    const opt = CDS_HOOK_TYPE_OPTIONS.find((o) => o.value === 'medication-prescribe');
+    expect(CDS_HOOK_TYPE_VALUES).toContain('medication-prescribe');
+    expect(opt.label).toMatch(/\(deprecated\)$/);
+    for (const other of CDS_HOOK_TYPE_OPTIONS.filter((o) => o.value !== 'medication-prescribe')) {
+      expect(other.label).not.toMatch(/deprecated/i);
+    }
+  });
 });

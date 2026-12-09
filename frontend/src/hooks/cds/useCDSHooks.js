@@ -233,8 +233,8 @@ export const usePatientViewHook = (patientId, userId) => {
  * resources. The caller passes plain FHIR resources (ServiceRequest,
  * MedicationRequest, Immunization); this hook wraps them in a
  * spec-compliant draftOrders Bundle and emits matching `selections`
- * reference strings (`Bundle/<id>#<rt>/<id>`) — the format CDS Hooks
- * 2.0 expects.
+ * (`<resourceType>/<id>`, the FHIR ids of the selected orders, as the
+ * order-select hook defines them).
  *
  * Re-fire is gated by a stable identity key over (resourceType, id, code)
  * so a parent re-render with the same logical drafts does not refire.

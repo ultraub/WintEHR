@@ -2,7 +2,7 @@
 Tests for OrderCompositionContextService — the reference order-select
 implementation. Covers:
 
-- _resolve_selection: parsing Bundle/<id>#<rt>/<id> reference strings
+- _resolve_selection: parsing <rt>/<id> selections (and the older Bundle/<id>#<rt>/<id> form)
 - should_execute filtering by resource type
 - execute card output for each supported resource type
 - recent-activity overlap detection from prefetch
@@ -26,7 +26,13 @@ def make_draft_orders(*resources):
     }
 
 
-def make_selection(rt, draft_id, bundle_id="cds-draft-test"):
+def make_selection(rt, draft_id):
+    """The spec form: the FHIR id of the selected order, `<rt>/<id>`."""
+    return f"{rt}/{draft_id}"
+
+
+def make_legacy_selection(rt, draft_id, bundle_id="cds-draft-test"):
+    """The form older WintEHR clients sent; still accepted."""
     return f"Bundle/{bundle_id}#{rt}/{draft_id}"
 
 
@@ -53,6 +59,22 @@ def test_resolve_selection_returns_none_for_malformed_ref(service):
     assert service._resolve_selection("not-a-valid-ref", bundle) is None
     assert service._resolve_selection("Bundle/abc", bundle) is None
     assert service._resolve_selection(None, bundle) is None
+    assert service._resolve_selection("ServiceRequest/", bundle) is None
+    assert service._resolve_selection("/draft-1", bundle) is None
+    assert service._resolve_selection("ServiceRequest/draft-1/_history/2", bundle) is None
+    assert service._resolve_selection("Bundle/x#ServiceRequest", bundle) is None
+    assert service._resolve_selection(42, bundle) is None
+
+
+def test_resolve_selection_accepts_the_legacy_bundle_fragment_form(service):
+    sr = {"resourceType": "ServiceRequest", "id": "draft-1"}
+    bundle = make_draft_orders(sr)
+    assert service._resolve_selection(make_legacy_selection("ServiceRequest", "draft-1"), bundle) is sr
+
+
+def test_resolve_selection_accepts_the_spec_example_shape(service):
+    mr = {"resourceType": "MedicationRequest", "id": "103"}
+    assert service._resolve_selection("MedicationRequest/103", make_draft_orders(mr)) is mr
 
 
 def test_resolve_selection_handles_empty_bundle(service):

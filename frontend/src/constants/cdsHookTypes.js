@@ -12,7 +12,10 @@
 export const CDS_HOOK_TYPE_OPTIONS = [
   // The six CDS Hooks 1.0/2.0 standard hooks
   { value: 'patient-view',            label: 'Patient View' },
-  { value: 'medication-prescribe',    label: 'Medication Prescribe' },
+  // Deprecated by CDS Hooks in favor of order-select and order-sign. Still
+  // supported; the label says so. (order-review, deprecated in the same
+  // notice, was never offered here.)
+  { value: 'medication-prescribe',    label: 'Medication Prescribe (deprecated)' },
   { value: 'order-sign',              label: 'Order Sign' },
   { value: 'order-select',            label: 'Order Select' },
   { value: 'encounter-start',         label: 'Encounter Start' },

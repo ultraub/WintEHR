@@ -28,7 +28,7 @@ describe('buildDraftOrderBundle', () => {
     expect(draftOrders.entry[0].resource.id).toBe('draft-1');
     expect(draftOrders.entry[0].resource.code.text).toBe('Lipid panel');
     expect(selections).toHaveLength(1);
-    expect(selections[0]).toMatch(/^Bundle\/cds-draft-[a-f0-9-]+#ServiceRequest\/draft-1$/);
+    expect(selections).toEqual(['ServiceRequest/draft-1']);
   });
 
   test('preserves caller-provided resource ids', () => {
@@ -40,7 +40,7 @@ describe('buildDraftOrderBundle', () => {
     const { draftOrders, selections } = buildDraftOrderBundle([sr]);
 
     expect(draftOrders.entry[0].resource.id).toBe('caller-supplied-id');
-    expect(selections[0]).toMatch(/#ServiceRequest\/caller-supplied-id$/);
+    expect(selections).toEqual(['ServiceRequest/caller-supplied-id']);
   });
 
   test('handles mixed resource types in a single Bundle', () => {
@@ -57,14 +57,22 @@ describe('buildDraftOrderBundle', () => {
       'MedicationRequest',
       'Immunization',
     ]);
-    expect(selections).toHaveLength(3);
-    expect(selections[0]).toMatch(/#ServiceRequest\/draft-1$/);
-    expect(selections[1]).toMatch(/#MedicationRequest\/draft-2$/);
-    expect(selections[2]).toMatch(/#Immunization\/draft-3$/);
+    expect(selections).toEqual([
+      'ServiceRequest/draft-1',
+      'MedicationRequest/draft-2',
+      'Immunization/draft-3',
+    ]);
+  });
 
-    // All selection refs share the same Bundle id
-    const bundleId = draftOrders.id;
-    selections.forEach((s) => expect(s).toContain(bundleId));
+  test('every selection names an entry that is in draftOrders', () => {
+    const { draftOrders, selections } = buildDraftOrderBundle([
+      { resourceType: 'ServiceRequest', code: { text: 'A' } },
+      { resourceType: 'MedicationRequest', id: 'med-7', medicationCodeableConcept: { text: 'B' } },
+    ]);
+    const inBundle = new Set(
+      draftOrders.entry.map(({ resource }) => `${resource.resourceType}/${resource.id}`)
+    );
+    selections.forEach((s) => expect(inBundle.has(s)).toBe(true));
   });
 
   test('focusedResources subset narrows selections without shrinking draftOrders', () => {
@@ -78,12 +86,13 @@ describe('buildDraftOrderBundle', () => {
     );
 
     expect(draftOrders.entry).toHaveLength(3);
-    expect(selections).toHaveLength(1);
-    expect(selections[0]).toMatch(/#ServiceRequest\/draft-2$/);
+    expect(selections).toEqual(['ServiceRequest/draft-2']);
   });
 
-  test('selection refs match the spec format Bundle/<id>#<rt>/<id>', () => {
-    const refRegex = /^Bundle\/[A-Za-z0-9-]+#[A-Za-z]+\/[A-Za-z0-9-]+$/;
+  test('selection refs use the spec format <resourceType>/<id>', () => {
+    // cds-hooks.org/hooks/order-select: "The FHIR id of the newly selected
+    // order(s)", example MedicationRequest/103. No Bundle prefix, no fragment.
+    const refRegex = /^[A-Z][A-Za-z]+\/[A-Za-z0-9.-]+$/;
     const { selections } = buildDraftOrderBundle([
       { resourceType: 'ServiceRequest', code: { text: 'X' } },
       { resourceType: 'MedicationRequest', medicationCodeableConcept: { text: 'Y' } },
@@ -91,6 +100,8 @@ describe('buildDraftOrderBundle', () => {
 
     selections.forEach((s) => {
       expect(s).toMatch(refRegex);
+      expect(s).not.toContain('#');
+      expect(s.startsWith('Bundle/')).toBe(false);
     });
   });
 
