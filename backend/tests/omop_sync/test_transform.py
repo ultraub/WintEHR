@@ -312,3 +312,11 @@ def test_an_allergy_coded_as_a_disorder_is_a_condition():
     row = allergy({"id": "a4", "patient": {"reference": "Patient/p1"}, "category": ["medication"],
                    "code": cc(SNOMED, "91936005", "Allergy to penicillin"), "recordedDate": "2020-01-01"}, ctx())[0]
     assert row.table == "condition_occurrence" and row.values["condition_concept_id"] == 4051462
+
+
+def test_allergy_kind_codes_are_preset_so_the_worker_warms_them():
+    """No resource carries these codes, so a lookup warmed only from resources
+    would resolve every allergy kind to concept 0 (found live on the dev server)."""
+    from omop_sync.transform import ALLERGY_ANY_CODE, ALLERGY_CATEGORY_CODE, PRESET_CODES
+    for code in (*ALLERGY_CATEGORY_CODE.values(), ALLERGY_ANY_CODE):
+        assert (SNOMED, code) in PRESET_CODES

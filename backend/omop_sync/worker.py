@@ -23,7 +23,7 @@ import httpx
 
 from . import db, fhir, load, vocab
 from .config import Config
-from .transform import TRANSFORMS, Context, codings_in
+from .transform import PRESET_CODES, TRANSFORMS, Context, codings_in
 
 logger = logging.getLogger("omop_sync")
 
@@ -87,6 +87,7 @@ async def sync_once(cfg: Config, conn: asyncpg.Connection, full: bool = False,
     if not await vocab.is_loaded(conn):
         raise RuntimeError("the vocabulary is not loaded; run `python -m omop_sync load-vocab` first")
     lookup = vocab.ConceptLookup(conn)
+    await lookup.warm(PRESET_CODES)
     async with httpx.AsyncClient(timeout=cfg.hapi_timeout) as http, Run(conn, "full" if full else "incremental") as run:
         medications: Dict[str, Dict[str, Any]] = {}
         async for batch in fhir.pages(http, cfg.hapi_url, "Medication", {}, cfg.page_size):

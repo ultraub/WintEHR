@@ -499,6 +499,9 @@ SNOMED = "http://snomed.info/sct"
 # map to a standard concept through 'Maps to').
 ALLERGY_CATEGORY_CODE = {"medication": "416098002", "food": "414285001", "environment": "426232007"}
 ALLERGY_ANY_CODE = "420134006"  # propensity to adverse reaction
+# Codes the transforms look up that no resource carries; the worker warms the
+# lookup with these before any transform runs.
+PRESET_CODES = [(SNOMED, code) for code in (*ALLERGY_CATEGORY_CODE.values(), ALLERGY_ANY_CODE)]
 
 
 def allergy(resource: Dict[str, Any], ctx: Context) -> List[Row]:
