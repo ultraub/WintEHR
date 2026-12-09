@@ -52,7 +52,12 @@ def service_to_plandefinition(service) -> dict:
         "order-select": "order",
         "order-sign": "order",
         "encounter-start": "encounter",
-        "encounter-discharge": "encounter"
+        "encounter-discharge": "encounter",
+        "report-create": "report",
+        "report-view": "report",
+        "report-assist": "report",
+        "report-review": "report",
+        "report-sign": "report"
     }
 
     plan_def = {

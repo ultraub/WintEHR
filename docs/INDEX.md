@@ -38,6 +38,7 @@ Guide to WintEHR platform documentation.
 ### CDS / CQL Authoring
 - **[Student CQL Primer](STUDENT_CQL_PRIMER.md)** – Student-facing CQL authoring guide
 - **[CQL Authoring Prompt](CQL_AUTHORING_PROMPT.md)** – LLM prompt for CQL authoring assistance
+- **[Reporting CDS Hooks (draft)](CDS_HOOKS_REPORTING.md)** – The five proposed report-* hooks, where the imaging report dialog fires them, and the example service
 
 ### Testing & Verification
 - **[Testing Checklist](TESTING_CHECKLIST.md)** – Workflow verification checklist for reviewers

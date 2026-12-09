@@ -812,7 +812,7 @@ const ImagingTab = ({
 
   // Persist a report from the imaging report dialog. Rejects on failure so the
   // dialog stays open with its error; returns the saved resource.
-  const handleSaveReport = async (report, mode) => {
+  const handleSaveReport = async (report, mode, options) => {
     let saved;
     if (mode === 'edit' && report.id) {
       saved = await fhirClient.update('DiagnosticReport', report.id, report);
@@ -823,7 +823,8 @@ const ImagingTab = ({
     }
     // Keep the shared store in step so other views and the next lookup see it
     if (saved?.id) addResource('DiagnosticReport', saved);
-    enqueueSnackbar('Imaging report saved', { variant: 'success' });
+    // options.quiet: an intermediate save of a longer flow; the last one reports
+    if (!options?.quiet) enqueueSnackbar('Imaging report saved', { variant: 'success' });
     return saved;
   };
 

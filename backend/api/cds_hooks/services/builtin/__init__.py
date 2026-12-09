@@ -22,7 +22,10 @@ Migration Notes:
 from typing import Dict, List, Any, Optional
 from datetime import datetime
 from dateutil import parser
+import base64
+import html
 import logging
+import re
 
 from ..base_service import CDSService, SimpleCDSService, HookType
 from ...models import Card
@@ -806,6 +809,196 @@ class OrderCompositionContextService(CDSService):
 
 
 # =============================================================================
+# Radiology reporting (draft report-* hooks)
+# =============================================================================
+
+class PulmonaryNoduleFollowUpService(CDSService):
+    """
+    Educational example for the draft `report-assist` hook.
+
+    Fires when the provider asks for decision support on a radiology report.
+    If the report text may mention a pulmonary nodule and shows no follow-up
+    wording about it, it returns one info card suggesting the radiologist
+    consider follow-up guidance (for example the Fleischner Society guidance).
+
+    Educational notes:
+    - The report text comes from `prefetch["report"]`, a DiagnosticReport.
+      WintEHR's report dialog sends the unsaved draft there; a server-side
+      fetch of `DiagnosticReport/{{context.reportId}}` is the fallback.
+    - `context.category` is a list of CodeableConcept in the draft spec's
+      JSON examples (the spec table says string); both shapes are handled.
+    - Matching is a sentence-level keyword heuristic: negated mentions ("no
+      pulmonary nodule") are skipped, and only follow-up wording about the
+      nodule suppresses the card. It is a teaching example, not a clinical
+      rule, and it states no size or interval thresholds.
+    """
+
+    service_id = "pulmonary-nodule-followup-example"
+    hook_type = HookType.REPORT_ASSIST
+    title = "Pulmonary Nodule Follow-up Prompt (educational example)"
+    description = (
+        "Educational example for the draft report-assist hook: when asked, "
+        "prompts a radiologist to consider follow-up guidance if a radiology "
+        "report may mention a pulmonary nodule without follow-up wording."
+    )
+    prefetch_templates = {
+        "report": "DiagnosticReport/{{context.reportId}}",
+    }
+
+    # Educational keyword heuristic, deliberately small. It works per sentence
+    # and per clause; it is not a clinical rule.
+    _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|[\n;]+")
+    _CLAUSE_SPLIT = re.compile(r",|\b(?:and|but|with|however|although)\b", re.IGNORECASE)
+    _NODULE = re.compile(r"\bnodules?\b", re.IGNORECASE)
+    _SIZED = re.compile(r"\b\d+(?:\.\d+)?\s*(?:mm|cm)\b", re.IGNORECASE)
+    _LUNG_CONTEXT = re.compile(
+        r"\b(?:lungs?|pulmonary|lobes?|lingula|rul|rml|rll|lul|lll)\b", re.IGNORECASE
+    )
+    _OTHER_ORGAN = re.compile(
+        r"\b(?:thyroid|liver|hepatic|renal|kidney|adrenal|breast|prostate|splenic)\b", re.IGNORECASE
+    )
+    # "no change in the nodule" says the nodule is still there
+    _NEGATION = re.compile(
+        r"\b(?:no(?! (?:interval |significant )?change)|without|negative for|free of|resolved)\b",
+        re.IGNORECASE,
+    )
+    # "not seen on the prior study" says the nodule is new, not absent; so does
+    # "not present on prior" or "not seen on the 2023 CT"
+    _ABSENT_AFTER = re.compile(
+        r"\b(?:absent|not (?:seen|identified|visuali[sz]ed|present)"
+        r"(?! (?:on|in|from|at) (?:the |a |an )?(?:most recent (?:prior|previous|comparison|earlier)|prior|previous|earlier|comparison|\d{4})\b"
+        r"| previously)|resolved)\b",
+        re.IGNORECASE,
+    )
+    # "1. " or "2) " list numbers at a line start or after a sentence end; they
+    # would otherwise split a sentence from its follow-up. Replaced by one
+    # space so the neighbouring sentences do not run together.
+    _LIST_NUMBER = re.compile(r"(?:^[ \t]*|(?<=[.!?])\s+)\d{1,2}[.)]\s+", re.MULTILINE)
+    _FOLLOW_UP = re.compile(
+        r"follow[- ]?up|fleischner|surveillance|recommend|repeat ct|short[- ]interval", re.IGNORECASE
+    )
+    # Follow-up wording counts for the nodule when it names it, or comes straight
+    # after a nodule sentence and refers back to it (or says none is needed)
+    _ABOUT_IT = re.compile(
+        r"\b(?:this|it|these|finding|lesion|nodules?|chest|ct|imaging|lungs?|pulmonary)\b"
+        r"|fleischner|\bno (?:further |additional )?(?:follow[- ]?up|surveillance)"
+        r"|not (?:recommended|required|needed)",
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def _is_radiology(category: Any) -> bool:
+        """True if category is RAD, as a bare string or (a list of) CodeableConcept."""
+        items = category if isinstance(category, list) else [category]
+        for item in items:
+            if item == "RAD":
+                return True
+            if isinstance(item, dict):
+                if any(c.get("code") == "RAD" for c in item.get("coding") or []):
+                    return True
+        return False
+
+    @staticmethod
+    def _decode(data: str) -> str:
+        """Base64 to text: UTF-8 first, then Latin-1 (which never fails)."""
+        raw = base64.b64decode(data)
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return raw.decode("latin-1")
+
+    @classmethod
+    def _report_text(cls, report: Optional[Dict[str, Any]]) -> str:
+        """Plain text of the report: conclusion, recommendations and decoded presentedForm."""
+        if not report:
+            return ""
+        parts = [report.get("conclusion") or ""]
+        parts += [c.get("text") or "" for c in report.get("conclusionCode") or []]
+        for form in report.get("presentedForm") or []:
+            data = form.get("data")
+            content_type = str(form.get("contentType", "")).lower()
+            if not data or not content_type.startswith("text/"):
+                continue
+            try:
+                text = cls._decode(data)
+            except ValueError:
+                continue
+            if "html" in content_type:
+                text = html.unescape(re.sub(r"<[^>]+>", " ", text))
+            parts.append(text)
+        return "\n".join(parts)
+
+    @classmethod
+    def _is_nodule_mention(cls, sentence: str) -> bool:
+        """True if any mention is a present, lung (or sized) nodule: not negated,
+        not about another organ in its clause."""
+        for match in cls._NODULE.finditer(sentence):
+            before = sentence[:match.start()]
+            after = sentence[match.end():]
+            # The clause around the mention, and the text since the last "but"/"and"/";"
+            left = [m.end() for m in cls._CLAUSE_SPLIT.finditer(before)]
+            right = cls._CLAUSE_SPLIT.search(after)
+            clause = sentence[(left[-1] if left else 0):match.end() + (right.start() if right else len(after))]
+            if cls._OTHER_ORGAN.search(clause):
+                continue
+            # Negation reaches back through a comma list only when it is an "or" list
+            hard = [m.end() for m in re.finditer(r"\b(?:and|but|however|although|with)\b", before, re.IGNORECASE)]
+            scope = before[(hard[-1] if hard else 0):]
+            negation = list(cls._NEGATION.finditer(scope))
+            if negation:
+                between = scope[negation[-1].end():]
+                if "," not in between or re.search(r"\bor\b", between, re.IGNORECASE):
+                    continue
+            if cls._ABSENT_AFTER.search(after[:right.start() if right else len(after)]):
+                continue
+            if cls._LUNG_CONTEXT.search(sentence) or cls._SIZED.search(clause):
+                return True
+        return False
+
+    @classmethod
+    def _needs_follow_up_prompt(cls, text: str) -> bool:
+        text = cls._LIST_NUMBER.sub(' ', text)
+        sentences = [s.strip() for s in cls._SENTENCE_SPLIT.split(text) if s.strip()]
+        mention_idx = [i for i, s in enumerate(sentences) if cls._is_nodule_mention(s)]
+        if not mention_idx:
+            return False
+        for i, sentence in enumerate(sentences):
+            if not cls._FOLLOW_UP.search(sentence):
+                continue
+            names_it = cls._NODULE.search(sentence) or "fleischner" in sentence.lower()
+            follows_it = (i - 1) in mention_idx and cls._ABOUT_IT.search(sentence)
+            if names_it or follows_it:
+                return False  # includes an explicit "no follow-up needed"
+        return True
+
+    async def should_execute(
+        self,
+        context: Dict[str, Any],
+        prefetch: Dict[str, Any]
+    ) -> bool:
+        return self._is_radiology(context.get("category"))
+
+    async def execute(
+        self,
+        context: Dict[str, Any],
+        prefetch: Dict[str, Any]
+    ) -> List[Card]:
+        if not self._needs_follow_up_prompt(self._report_text(prefetch.get("report"))):
+            return []
+        return [self.create_card(
+            summary="Report may mention a pulmonary nodule without follow-up wording",
+            indicator="info",
+            detail=(
+                "This report may mention a pulmonary nodule and no follow-up "
+                "wording about it was found (keyword match only). If it does, "
+                "consider whether to add follow-up guidance, for example per "
+                "the Fleischner Society guidance for incidental pulmonary "
+                "nodules."
+            ),
+            source_label="Pulmonary nodule follow-up prompt (educational example)",
+        )]
+
+# =============================================================================
 # Cross-order CDS — demonstrates the Order Composer's bundle firing
 # =============================================================================
 #
@@ -1199,6 +1392,7 @@ def get_builtin_services() -> List[CDSService]:
         OrderCompositionContextService(),
         DrugDrugInteractionCohortService(),
         PanelComponentOverlapService(),
+        PulmonaryNoduleFollowUpService(),
     ]
 
 
@@ -1231,6 +1425,7 @@ __all__ = [
     "OrderCompositionContextService",
     "DrugDrugInteractionCohortService",
     "PanelComponentOverlapService",
+    "PulmonaryNoduleFollowUpService",
     # Helper functions
     "get_builtin_services",
     "register_builtin_services",
