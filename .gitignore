@@ -333,3 +333,8 @@ deploy/rendered/
 /backend/api/routers/modules_generated.py
 /backend/requirements.modules.txt
 /frontend/package-lock.modules.json
+
+# examples/api-requests: local files the first-queries tutorial creates
+examples/api-requests/local.env
+examples/api-requests/stow.env
+examples/api-requests/stow-body.bin
