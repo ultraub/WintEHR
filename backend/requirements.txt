@@ -46,7 +46,7 @@ cryptography>=42.0.0  # Fernet for Command Center secret settings (api/command_c
 pytest==9.2.0
 pytest-cov==7.1.0
 pytest-asyncio==1.5.0
-aiosqlite>=0.19.0  # Async SQLite for test fixtures
+aiosqlite>=0.22.1  # Async SQLite for test fixtures
 
 # FHIR specific
 fhirclient==4.4.0  # SMART on FHIR Python client for HAPI FHIR integration
