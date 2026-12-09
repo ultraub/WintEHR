@@ -23,6 +23,12 @@ export const CDS_HOOK_TYPE_OPTIONS = [
   { value: 'medication-refill',         label: 'Medication Refill' },
   { value: 'order-dispatch',            label: 'Order Dispatch' },
   { value: 'problem-list-item-create',  label: 'Problem List Item Create' },
+  // Draft radiology reporting hooks (cds-hooks/docs PRs 669-673, hookVersion 0.1.0)
+  { value: 'report-create',             label: 'Report Create (draft)' },
+  { value: 'report-view',               label: 'Report View (draft)' },
+  { value: 'report-assist',             label: 'Report Assist (draft)' },
+  { value: 'report-review',             label: 'Report Review (draft)' },
+  { value: 'report-sign',               label: 'Report Sign (draft)' },
 ];
 
 /** Enum-style map: CDS_HOOK_TYPES.PATIENT_VIEW === 'patient-view'. */

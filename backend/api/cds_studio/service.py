@@ -757,7 +757,12 @@ class CDSStudioService:
             "order-select": "Fires when a clinician selects an order",
             "order-sign": "Fires when a clinician signs an order",
             "encounter-start": "Fires when an encounter begins",
-            "encounter-discharge": "Fires when a patient is being discharged"
+            "encounter-discharge": "Fires when a patient is being discharged",
+            "report-create": "Fires when a provider starts a new diagnostic report (draft hook)",
+            "report-view": "Fires when a provider opens an existing diagnostic report (draft hook)",
+            "report-assist": "Fires when a provider asks for help with a diagnostic report (draft hook)",
+            "report-review": "Fires before a diagnostic report is signed or amended (draft hook)",
+            "report-sign": "Fires after a diagnostic report is signed or amended (draft hook)"
         }
         return descriptions.get(hook_type, "Unknown hook type")
 

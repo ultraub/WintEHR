@@ -23,6 +23,13 @@ class HookType(str, Enum):
     MEDICATION_REFILL = "medication-refill"
     ORDER_DISPATCH = "order-dispatch"
     PROBLEM_LIST_ITEM_CREATE = "problem-list-item-create"
+    # Draft radiology reporting hooks (hookVersion 0.1.0, maturity 0 - Draft),
+    # proposed in cds-hooks/docs PRs 669-673. Not in the published hook library.
+    REPORT_CREATE = "report-create"
+    REPORT_VIEW = "report-view"
+    REPORT_ASSIST = "report-assist"
+    REPORT_REVIEW = "report-review"
+    REPORT_SIGN = "report-sign"
 
 
 class IndicatorType(str, Enum):
@@ -149,6 +156,53 @@ class ProblemListItemCreateContext(BaseModel):
     userId: str = Field(..., description="FHIR Practitioner ID")
     encounterId: Optional[str] = Field(None, description="FHIR Encounter ID")
     condition: Dict[str, Any] = Field(..., description="Draft Condition resource")
+
+
+# Draft reporting hooks. The spec table types category and procedure as
+# "string"/"array", but its JSON examples send FHIR CodeableConcept values
+# (category as a list of CodeableConcept, procedure as one CodeableConcept).
+# We follow the examples, so both fields are accepted as-is.
+class ReportCreateContext(BaseModel):
+    """Context for report-create hook (draft)"""
+    userId: str = Field(..., description="Practitioner/<id> or PractitionerRole/<id>")
+    patientId: str = Field(..., description="FHIR Patient ID")
+    encounterId: Optional[str] = Field(None, description="FHIR Encounter ID")
+    category: Any = Field(..., description="DiagnosticReport.category (e.g. v2-0074 RAD)")
+    status: str = Field(..., description="DiagnosticReport.status (preliminary or partial preferred)")
+    procedure: Optional[Any] = Field(None, description="DiagnosticReport.code (e.g. LOINC)")
+
+
+class ReportViewContext(ReportCreateContext):
+    """Context for report-view hook (draft): any report status"""
+    reportId: str = Field(..., description="FHIR DiagnosticReport ID")
+    status: str = Field(..., description="DiagnosticReport.status (partial, preliminary, final or amended)")
+
+
+class ReportAssistContext(BaseModel):
+    """Context for report-assist hook (draft): reportId and status optional"""
+    userId: str = Field(..., description="Practitioner/<id> or PractitionerRole/<id>")
+    patientId: str = Field(..., description="FHIR Patient ID")
+    encounterId: Optional[str] = Field(None, description="FHIR Encounter ID")
+    reportId: Optional[str] = Field(None, description="FHIR DiagnosticReport ID")
+    category: Any = Field(..., description="DiagnosticReport.category")
+    status: Optional[str] = Field(None, description="DiagnosticReport.status (preliminary or partial preferred)")
+    procedure: Optional[Any] = Field(None, description="DiagnosticReport.code")
+
+
+class ReportReviewContext(ReportViewContext):
+    """Context for report-review hook (draft): fires before signing or amending.
+
+    status is the report's status before the change (preliminary, final or amended).
+    """
+    status: str = Field(..., description="DiagnosticReport.status before the change (preliminary, final or amended)")
+
+
+class ReportSignContext(ReportViewContext):
+    """Context for report-sign hook (draft): fires after signing or amending.
+
+    status is the new status (final or amended).
+    """
+    status: str = Field(..., description="DiagnosticReport.status after signing (final or amended)")
 
 
 class FHIRAuthorization(BaseModel):

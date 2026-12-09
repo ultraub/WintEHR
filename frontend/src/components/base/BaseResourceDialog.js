@@ -2,7 +2,7 @@
  * BaseResourceDialog Component
  * Standardized dialog foundation for all FHIR resource management
  */
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Dialog,
   DialogTitle,
@@ -68,11 +68,15 @@ const BaseResourceDialog = ({
   
   // Children components
   children,
-  customActions,
+  customActions, // node, or (formData) => node for actions that need the form
+  topContent, // node shown above the form or preview (e.g. CDS cards)
   
   ...dialogProps
 }) => {
   const [formData, setFormData] = useState(initialValues);
+  // Lets a slow onSave read what the form holds now, not when Save was clicked
+  const formDataRef = useRef(formData);
+  formDataRef.current = formData;
   const [errors, setErrors] = useState({});
   const [activeStep, setActiveStep] = useState(0);
   const [showPreviewMode, setShowPreviewMode] = useState(false);
@@ -203,7 +207,8 @@ const BaseResourceDialog = ({
     setSaveError(null);
 
     try {
-      await onSave(formData, mode);
+      // onSave can resolve false to say "not done, keep the dialog open"
+      if ((await onSave(formData, mode, () => formDataRef.current)) === false) return;
       // Mark as just saved to bypass unsaved changes check
       setJustSaved(true);
       handleClose(true); // Bypass unsaved check
@@ -312,6 +317,8 @@ const BaseResourceDialog = ({
           </Alert>
         )}
 
+        {topContent}
+
         {/* Loading State */}
         {loading ? (
           <Box display="flex" justifyContent="center" py={4}>
@@ -372,7 +379,7 @@ const BaseResourceDialog = ({
           {/* Right side actions */}
           <Box display="flex" gap={1}>
             {/* Custom actions */}
-            {customActions}
+            {typeof customActions === 'function' ? customActions(formData) : customActions}
 
             {/* Cancel */}
             {showCancel && (

@@ -142,3 +142,14 @@ test('a slow refresh of the study list does not unmount the report dialog', asyn
   expect(screen.getByRole('progressbar', { name: /refreshing imaging studies/i })).toBeInTheDocument();
   await act(async () => { release({ resources: [study] }); });
 });
+
+test('a quiet intermediate save persists without the saved message', async () => {
+  fhirClient.create.mockResolvedValue({ resourceType: 'DiagnosticReport', id: 'server-1' });
+  const props = await renderTab();
+
+  await props.onSave({ resourceType: 'DiagnosticReport', status: 'preliminary' }, 'add', { quiet: true });
+
+  expect(fhirClient.create).toHaveBeenCalled();
+  expect(addResource).toHaveBeenCalled();
+  expect(enqueueSnackbar).not.toHaveBeenCalled();
+});

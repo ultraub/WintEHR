@@ -5,6 +5,7 @@
 import axios from 'axios';
 import { v4 as uuidv4 } from 'uuid';
 import { getBackendUrl, getBackendApiUrl, getCdsHooksServicesUrl } from '../config/apiConfig';
+import { CDS_HOOK_TYPE_VALUES } from '../constants/cdsHookTypes';
 
 class CDSHooksService {
   constructor() {
@@ -445,7 +446,7 @@ class CDSHooksService {
     if (!serviceData.hook) {
       errors.push('Hook type is required');
     } else {
-      const validHookTypes = ['patient-view', 'medication-prescribe', 'order-sign', 'order-select', 'encounter-start', 'encounter-discharge'];
+      const validHookTypes = CDS_HOOK_TYPE_VALUES;
       if (!validHookTypes.includes(serviceData.hook)) {
         errors.push(`Invalid hook type. Must be one of: ${validHookTypes.join(', ')}`);
       }
