@@ -431,6 +431,28 @@ describe('DocumentReferenceConverter', () => {
   });
 });
 
+describe('DiagnosticReport presentedForm in the Documentation tab', () => {
+  const converter = new DocumentReferenceConverter();
+  const utf8 = (text) => {
+    let binary = '';
+    new TextEncoder().encode(text).forEach((b) => { binary += String.fromCharCode(b); });
+    return btoa(binary);
+  };
+  // The Documentation tab passes presentedForm entries as the content list
+  const shown = (data) =>
+    converter.extractDocumentContent({ content: [{ contentType: 'text/plain', data }] }).content;
+
+  test('UTF-8 findings display intact', () => {
+    const text = 'Nodule 5 × 3 mm, 45° rotation, ≥ 6 mm in the right upper lobe.';
+    expect(shown(utf8(text))).toBe(text);
+  });
+
+  test('an older Latin-1 report still displays', () => {
+    const text = 'café follow up in three months please';
+    expect(shown(btoa(text))).toBe(text);
+  });
+});
+
 describe('DocumentContentValidator', () => {
   describe('SOAP Validation', () => {
     test('should validate complete SOAP sections', () => {

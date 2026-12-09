@@ -30,6 +30,11 @@ import {
 import { useFHIRResource } from '../../../contexts/FHIRResourceContext';
 import { useAuth } from '../../../contexts/AuthContext';
 
+// Id of the signed-in practitioner for DiagnosticReport.performer, built as the
+// rest of the app does (InboxContext); the fallbacks are not real ids.
+const practitionerId = (user) =>
+  user?.id || user?.practitioner_id || user?.username || 'current-user';
+
 const ImagingReportDialog = ({ 
   open, 
   onClose, 
@@ -58,11 +63,12 @@ const ImagingReportDialog = ({
       // for this patient's reports and fall back to the cache if that fails.
       let diagnosticReports = getPatientResources(patientId, 'DiagnosticReport') || [];
       try {
+        // Fresh from the server: a cached search would hide a report saved a minute ago
         const response = await searchResources('DiagnosticReport', {
           patient: patientId,
           _sort: '-date',
           _count: 100
-        });
+        }, true);
         if (response?.resources?.length) {
           diagnosticReports = response.resources;
         }
@@ -134,7 +140,7 @@ const ImagingReportDialog = ({
         savedResource = updateDiagnosticReportResource(
           formData, 
           existingReport, 
-          user?.username || 'current-user',
+          practitionerId(user),
           user?.display_name || 'Dr. Current User'
         );
       } else {
@@ -143,7 +149,7 @@ const ImagingReportDialog = ({
           formData, 
           patientId,
           study,
-          user?.username || 'current-user',
+          practitionerId(user),
           user?.display_name || 'Dr. Current User'
         );
       }

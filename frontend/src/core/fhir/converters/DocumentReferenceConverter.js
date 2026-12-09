@@ -350,6 +350,21 @@ export class DocumentReferenceConverter extends AbstractFHIRConverter {
   }
 
   /**
+   * Text from the binary string atob returns: read as UTF-8 so characters such
+   * as "×" and "≥" survive, and fall back to the raw (Latin-1) text
+   * for older content that is not valid UTF-8.
+   * @param {string} binary - Result of atob
+   * @returns {string}
+   */
+  _utf8OrLatin1(binary) {
+    try {
+      return decodeURIComponent(escape(binary));
+    } catch (utfError) {
+      return binary;
+    }
+  }
+
+  /**
    * Helper method to decode base64 content safely with enhanced error handling
    * @param {string} encodedContent - Base64 encoded content
    * @returns {string} Decoded content
@@ -381,13 +396,7 @@ export class DocumentReferenceConverter extends AbstractFHIRConverter {
         throw new Error('Decoded content is empty');
       }
       
-      // Try to decode as UTF-8 to handle international characters
-      try {
-        return decodeURIComponent(escape(decoded));
-      } catch (utfError) {
-        // Fall back to raw decoded content if UTF-8 decoding fails
-        return decoded;
-      }
+      return this._utf8OrLatin1(decoded);
       
     } catch (error) {
       if (process.env.NODE_ENV === 'development') {
@@ -486,7 +495,7 @@ export class DocumentReferenceConverter extends AbstractFHIRConverter {
         if (typeof content === 'string') {
           // Check if it might be base64 encoded
           try {
-            const decoded = atob(content);
+            const decoded = this._utf8OrLatin1(atob(content));
             return {
               type: 'text',
               content: decoded,
@@ -511,7 +520,7 @@ export class DocumentReferenceConverter extends AbstractFHIRConverter {
           // Check for data field with different name or structure
           if (attachment.content) {
             try {
-              const decoded = atob(attachment.content);
+              const decoded = this._utf8OrLatin1(atob(attachment.content));
               return {
                 type: 'text',
                 content: decoded,
@@ -546,7 +555,7 @@ export class DocumentReferenceConverter extends AbstractFHIRConverter {
             // Try to decode if it looks like base64
             if (content[field].length > 20 && /^[A-Za-z0-9+/]+=*$/.test(content[field])) {
               try {
-                const decoded = atob(content[field]);
+                const decoded = this._utf8OrLatin1(atob(content[field]));
                 return {
                   type: 'text',
                   content: decoded,
@@ -572,7 +581,7 @@ export class DocumentReferenceConverter extends AbstractFHIRConverter {
       // Check if the entire docRef object has some encoded content in unexpected places
       if (docRef.data && typeof docRef.data === 'string') {
         try {
-          const decoded = atob(docRef.data);
+          const decoded = this._utf8OrLatin1(atob(docRef.data));
           return {
             type: 'text',
             content: decoded,
