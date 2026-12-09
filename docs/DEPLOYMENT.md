@@ -29,7 +29,7 @@ This guide covers all deployment options for WintEHR, from local development to 
 
 ### Prerequisites
 
-- **Docker**: 20.10+ with Docker Compose v2
+- **Docker**: 20.10+ with Docker Compose v2 (28.0.0+ on Linux if the dev profile runs on a shared network, see the note under Development with Hot Reload)
 - **Resources**: 8GB RAM minimum (16GB recommended), 20GB disk space
 - **Azure/AWS** (for production): Active subscription with VM access
 
@@ -88,6 +88,20 @@ The dev profile automatically enables hot reload for both backend and frontend:
 # Or explicitly specify dev profile
 ./deploy.sh --environment dev
 ```
+
+**Published ports** (dev profile): the frontend (3000), backend (8000), HAPI
+(8888), Postgres (5432) and Redis (6379) listen on `127.0.0.1` only, so they are
+reachable from the machine running Docker and nowhere else, with one condition
+on Linux: Docker Engine before 28.0.0 lets another machine on the same network
+segment reach a port published to `127.0.0.1`. Run Engine 28.0.0 or later, or
+block those ports from other machines with a host firewall rule, before you
+trust the loopback default on a shared network. To use a dev stack
+from another machine, for example a classroom VM, set `DEV_BIND_ADDR` in `.env`
+to the address to listen on (`0.0.0.0` for every IPv4 interface; an IPv6
+address is best written in brackets, such as `DEV_BIND_ADDR=[::]`). That publishes
+HAPI with no authentication and Postgres with the example password, so do it
+only on a closed network; anything reachable beyond that should run the prod
+profile.
 
 **Volume Mounts** (automatic in dev profile):
 - Backend: `./backend:/app` - Python code changes reload automatically

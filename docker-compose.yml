@@ -19,7 +19,9 @@
 # Infrastructure services (redis, postgres, hapi-fhir) are split into -dev and
 # -prod variants so the prod profile can run WITHOUT publishing ports to the
 # host. Dev keeps ports published for local tooling (psql, redis-cli, direct
-# curl to HAPI). Prod relies on the internal Docker network and nginx proxy.
+# curl to HAPI), bound to 127.0.0.1 unless DEV_BIND_ADDR says otherwise (set
+# DEV_BIND_ADDR=0.0.0.0 to reach a dev box from other machines). Prod relies on
+# the internal Docker network and nginx proxy.
 #
 # Same container_name across variants is safe because only one profile runs
 # at a time. Network aliases ensure the canonical hostnames (postgres, redis,
@@ -131,12 +133,12 @@ services:
   # INFRASTRUCTURE SERVICES
   # ============================================================
 
-  # Redis: dev publishes 6379; prod keeps it internal to the Docker network.
+  # Redis: dev publishes 6379 on loopback; prod keeps it internal to the Docker network.
   redis-dev:
     <<: *redis-common
     profiles: ["dev"]
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     networks:
       emr-network:
         aliases:
@@ -150,7 +152,7 @@ services:
         aliases:
           - redis
 
-  # PostgreSQL: dev publishes 5432 for local tooling; prod keeps it internal.
+  # PostgreSQL: dev publishes 5432 on loopback for local tooling; prod keeps it internal.
   # Note: POSTGRES_INITDB_ARGS uses --auth-local=trust — only reachable from
   # inside the container. External connections (when published) still require
   # a password via md5 auth.
@@ -158,7 +160,7 @@ services:
     <<: *postgres-common
     profiles: ["dev"]
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     networks:
       emr-network:
         aliases:
@@ -278,13 +280,13 @@ services:
   # HAPI FHIR SERVER
   # ============================================================
 
-  # HAPI FHIR: dev publishes 8888 for direct API access; prod routes all
+  # HAPI FHIR: dev publishes 8888 on loopback for direct API access; prod routes all
   # traffic through nginx (/fhir/R4/) for SMART token validation.
   hapi-fhir-dev:
     <<: *hapi-fhir-common
     profiles: ["dev"]
     ports:
-      - "${HAPI_FHIR_PORT:-8888}:8080"
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${HAPI_FHIR_PORT:-8888}:8080"
     networks:
       emr-network:
         aliases:
@@ -316,7 +318,7 @@ services:
     container_name: emr-backend
     profiles: ["dev"]
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${BACKEND_PORT:-8000}:8000"
     volumes:
       - ./backend:/app
       - ./data:/app/data
@@ -435,7 +437,7 @@ services:
     container_name: emr-frontend
     profiles: ["dev"]
     ports:
-      - "${FRONTEND_PORT:-3000}:3000"
+      - "${DEV_BIND_ADDR:-127.0.0.1}:${FRONTEND_PORT:-3000}:3000"
     volumes:
       - ./frontend:/app
       - /app/node_modules

@@ -36,7 +36,9 @@ positionally as `<count> <state>`.
 
 Services started: `hapi-fhir`, `postgres`, `redis`, `backend-dev|prod`,
 `frontend-dev|prod`, `control-plane` (both profiles), `nginx` + `certbot` (prod), `ldap`/`db`/`arc` (dicom,
-host ports bound to `127.0.0.1`). All FHIR resources land in HAPI's `hfj_*`
+host ports bound to `127.0.0.1`). Dev services publish on
+`${DEV_BIND_ADDR:-127.0.0.1}` (pinned by `backend/tests/deploy/test_compose_dev_ports.py`,
+which reads the compose file and cross-checks `docker compose config` when Docker is installed). All FHIR resources land in HAPI's `hfj_*`
 tables; custom Postgres schemas come from `postgres-init/*.sql` on first boot.
 
 ---
