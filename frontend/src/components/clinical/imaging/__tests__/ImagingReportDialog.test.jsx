@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import ImagingReportDialog from '../ImagingReportDialog';
 import { useFHIRResource } from '../../../../contexts/FHIRResourceContext';
 
@@ -72,9 +72,28 @@ test('finds a report on the server that the LAB-only cache does not hold', async
   // the report opens as the rendered report, with the three form steps behind Edit
   expect(dialog).toHaveAttribute('data-initial-preview', 'true');
   expect(dialog).toHaveAttribute('data-stepper', '3');
+  // forceRefresh: a cached search would hide a report saved a minute ago
   expect(searchResources).toHaveBeenCalledWith(
     'DiagnosticReport',
-    expect.objectContaining({ patient: 'pt-1' })
+    expect.objectContaining({ patient: 'pt-1' }),
+    true
+  );
+});
+
+test('reopening after a save finds the saved report instead of a blank create form', async () => {
+  const searchResources = mockContext({ searched: [] });
+  const props = { study: study('cxr-1'), patientId: 'pt-1', onClose: () => {} };
+  const { rerender } = render(<ImagingReportDialog open {...props} />);
+  expect(await screen.findByTestId('dialog')).toHaveAttribute('data-report', '');
+
+  rerender(<ImagingReportDialog open={false} {...props} />);
+  searchResources.mockImplementation(() =>
+    Promise.resolve({ resources: [report('rpt-saved', 'cxr-1')] })
+  );
+  rerender(<ImagingReportDialog open {...props} />);
+
+  await waitFor(() =>
+    expect(screen.getByTestId('dialog')).toHaveAttribute('data-report', 'rpt-saved')
   );
 });
 
