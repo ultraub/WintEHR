@@ -7,6 +7,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import {
   Box,
   Grid,
+  LinearProgress,
   Paper,
   Typography,
   Chip,
@@ -94,6 +95,7 @@ import {
 import ClinicalTabHeader from '../ClinicalTabHeader';
 import { useDensity } from '../../shared/layout';
 import { extractBundleResources } from '../../../../core/fhir/utils/bundleUtils';
+import { fhirClient } from '../../../../core/fhir/services/fhirClient';
 
 // Body regions map
 const bodyRegions = {
@@ -490,7 +492,7 @@ const ImagingTab = ({
   onNavigateToTab // Cross-tab navigation support
 }) => {
   const theme = useTheme();
-  const { currentPatient, searchResources } = useFHIRResource();
+  const { currentPatient, searchResources, addResource } = useFHIRResource();
   const { publish, subscribe } = useClinicalWorkflow();
   const [density, setDensity] = useDensity('comfortable');
   
@@ -808,6 +810,24 @@ const ImagingTab = ({
     });
   };
 
+  // Persist a report from the imaging report dialog. Rejects on failure so the
+  // dialog stays open with its error; returns the saved resource.
+  const handleSaveReport = async (report, mode, options) => {
+    let saved;
+    if (mode === 'edit' && report.id) {
+      saved = await fhirClient.update('DiagnosticReport', report.id, report);
+    } else {
+      // The dialog gives a new report a temporary client id; the server assigns the real one
+      const { id, ...newReport } = report;
+      saved = await fhirClient.create('DiagnosticReport', newReport);
+    }
+    // Keep the shared store in step so other views and the next lookup see it
+    if (saved?.id) addResource('DiagnosticReport', saved);
+    // options.quiet: an intermediate save of a longer flow; the last one reports
+    if (!options?.quiet) enqueueSnackbar('Imaging report saved', { variant: 'success' });
+    return saved;
+  };
+
   const handlePrintStudy = (study) => {
     const patientInfo = {
       name: currentPatient ? 
@@ -1114,12 +1134,15 @@ const ImagingTab = ({
     }
   ];
 
-  if (loading) {
+  // Refreshing a list that is already showing must not unmount the report dialog
+  if (loading && studies.length === 0) {
     return <ClinicalLoadingState.ResourceCard count={6} />;
   }
 
   return (
     <Box>
+      {/* A refresh of a list that is already showing keeps the page and shows progress */}
+      {loading && <LinearProgress aria-label="Refreshing imaging studies" />}
       {/* Header with Summary Cards */}
       <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider' }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
@@ -1473,6 +1496,7 @@ const ImagingTab = ({
         onClose={() => setReportDialog({ open: false, study: null })}
         study={reportDialog.study}
         patientId={patientId}
+        onSave={handleSaveReport}
       />
 
       {/* Download Dialog */}

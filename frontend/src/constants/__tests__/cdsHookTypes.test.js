@@ -23,6 +23,11 @@ const BACKEND_HOOK_TYPES = [
   'medication-refill',
   'order-dispatch',
   'problem-list-item-create',
+  'report-create',
+  'report-view',
+  'report-assist',
+  'report-review',
+  'report-sign',
 ];
 
 describe('CDS hook types — one list, matching the backend engine', () => {

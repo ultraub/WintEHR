@@ -21,6 +21,11 @@ MIRRORED_IN_FRONTEND = [
     "medication-refill",
     "order-dispatch",
     "problem-list-item-create",
+    "report-create",
+    "report-view",
+    "report-assist",
+    "report-review",
+    "report-sign",
 ]
 
 

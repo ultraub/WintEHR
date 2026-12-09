@@ -53,7 +53,7 @@ export const useCDSHooks = () => {
         console.log(`No services registered for hook: ${hookType}`);
         setCards([]);
         setSystemActions([]);
-        return;
+        return { cards: [], systemActions: [] };
       }
       
       // Execute all relevant services
@@ -102,12 +102,15 @@ export const useCDSHooks = () => {
       // Update state with all results
       setCards(allCards);
       setSystemActions(allSystemActions);
-      
+
+      // Also returned, so callers that must ignore late answers can keep their own state
+      return { cards: allCards, systemActions: allSystemActions };
     } catch (err) {
       console.error('Failed to execute CDS hook:', err);
       setError(err);
       setCards([]);
       setSystemActions([]);
+      return { cards: [], systemActions: [] };
     } finally {
       setLoading(false);
     }

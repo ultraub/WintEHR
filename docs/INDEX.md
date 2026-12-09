@@ -2,7 +2,7 @@
 
 Guide to WintEHR platform documentation.
 
-**Last Updated**: 2026-11-03
+**Last Updated**: 2026-11-29
 
 ---
 
@@ -12,6 +12,11 @@ Guide to WintEHR platform documentation.
 - **[Project README](../README.md)** – Project overview and quick start
 - **[Deployment Guide](DEPLOYMENT.md)** – Generic deployment reference (dev + prod)
 - **[Configuration Guide](CONFIGURATION.md)** – Complete `.env` reference
+
+### Learning
+- **[First FHIR and DICOMweb Queries](FIRST_QUERIES_TUTORIAL.md)**: step-by-step
+  tutorial from a FHIR search to a rendered DICOM frame, with a runnable
+  request collection in [`examples/api-requests/`](../examples/api-requests/README.md)
 
 ### Deployment & Operations
 - **[Client Deployment Playbook](CLIENT_DEPLOYMENT.md)** – End-to-end guide for installing into a client VPC, with day-2 ops, upgrade path, and troubleshooting
@@ -38,6 +43,7 @@ Guide to WintEHR platform documentation.
 ### CDS / CQL Authoring
 - **[Student CQL Primer](STUDENT_CQL_PRIMER.md)** – Student-facing CQL authoring guide
 - **[CQL Authoring Prompt](CQL_AUTHORING_PROMPT.md)** – LLM prompt for CQL authoring assistance
+- **[Reporting CDS Hooks (draft)](CDS_HOOKS_REPORTING.md)** – The five proposed report-* hooks, where the imaging report dialog fires them, and the example service
 
 ### Testing & Verification
 - **[Testing Checklist](TESTING_CHECKLIST.md)** – Workflow verification checklist for reviewers
@@ -68,7 +74,7 @@ WintEHR/
 ├── deploy/                  # HAPI overlay, nginx template, SSL + NSG scripts
 ├── scripts/                 # Module scaffolder, terminology extraction, validation
 ├── notebooks/               # External-dataset import notebooks (MIMIC)
-├── examples/                # Sample CQL
+├── examples/                # Sample CQL; api-requests/ (tutorial request collection)
 ├── site/                    # GitHub Pages marketing site (.github/workflows/pages.yml)
 ├── .github/                 # CI (both test suites, contents:read), Dependabot
 └── docker-compose.yml       # Single compose file, dev/prod (+ dicom) profiles

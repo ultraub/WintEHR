@@ -117,6 +117,27 @@ export const getReportCodeFromStudy = (study) => {
   }
 };
 
+// btoa only takes Latin-1, so pasted curly quotes or ">=" threw on save.
+// Encode the UTF-8 bytes instead; decodeText reads both that and older
+// Latin-1 reports.
+export const encodeText = (text) => {
+  const bytes = new TextEncoder().encode(text || '');
+  let binary = '';
+  bytes.forEach((b) => { binary += String.fromCharCode(b); });
+  return btoa(binary);
+};
+
+export const decodeText = (data) => {
+  const binary = atob(data);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(
+      Uint8Array.from(binary, (c) => c.charCodeAt(0))
+    );
+  } catch (e) {
+    return binary;
+  }
+};
+
 // Parse existing FHIR DiagnosticReport resource into form data
 export const parseDiagnosticReportResource = (report) => {
   if (!report) return initialValues;
@@ -127,7 +148,7 @@ export const parseDiagnosticReportResource = (report) => {
     const data = report.presentedForm[0].data;
     try {
       // Try base64 decode first
-      findings = atob(data);
+      findings = decodeText(data);
     } catch (e) {
       // If base64 fails, try hex decode
       try {
@@ -182,7 +203,8 @@ export const createDiagnosticReportResource = (formData, patientId, study, userI
       reference: `Practitioner/${userId}`,
       display: userDisplay
     }],
-    basedOn: [{
+    // R4 DiagnosticReport.basedOn cannot reference an ImagingStudy; imagingStudy can
+    imagingStudy: [{
       reference: `ImagingStudy/${study.id}`,
       display: study.description
     }],
@@ -194,7 +216,7 @@ export const createDiagnosticReportResource = (formData, patientId, study, userI
     }),
     presentedForm: [{
       contentType: 'text/plain',
-      data: btoa(formData.findings), // Base64 encode the findings
+      data: encodeText(formData.findings), // Base64 of the UTF-8 bytes
       title: 'Detailed Findings'
     }]
   };
@@ -237,7 +259,7 @@ export const updateDiagnosticReportResource = (formData, existingResource, userI
     }),
     presentedForm: [{
       contentType: 'text/plain',
-      data: btoa(formData.findings), // Base64 encode the findings
+      data: encodeText(formData.findings), // Base64 of the UTF-8 bytes
       title: 'Detailed Findings'
     }]
   };

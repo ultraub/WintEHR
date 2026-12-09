@@ -36,6 +36,9 @@ The CDS Hooks module implements the HL7 CDS Hooks 2.0 specification, providing c
 4. **encounter-start**: Triggered at encounter initiation
 5. **encounter-discharge**: Fired during discharge planning
 
+Draft reporting hooks (hookVersion 0.1.0, not yet in the published hook library; see `docs/CDS_HOOKS_REPORTING.md`):
+6. **report-create**, 7. **report-view**, 8. **report-assist**, 9. **report-review**, 10. **report-sign**: diagnostic report lifecycle
+
 ### Pre-configured CDS Services
 ```python
 # 10+ built-in services including:
