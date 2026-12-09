@@ -45,7 +45,7 @@ async def connect(cfg: Config) -> asyncpg.Connection:
     await db.ensure_database(cfg.database_url)
     conn = await asyncpg.connect(cfg.database_url)
     await db.ensure_schema(conn)
-    await db.ensure_reader(conn, cfg.reader_password)
+    await db.ensure_reader(conn, cfg.reader_password, cfg.guard_databases)
     return conn
 
 
@@ -73,9 +73,12 @@ class Run:
 
     async def __aexit__(self, exc_type, exc, tb) -> bool:
         status = "failed" if exc else "succeeded"
-        await self.conn.execute(
-            "UPDATE sync.run SET finished_at = now(), status = $2, counts = $3::jsonb, error = $4 WHERE run_id = $1",
-            self.run_id, status, json.dumps(self.counts), repr(exc)[:2000] if exc else None)
+        try:
+            await self.conn.execute(
+                "UPDATE sync.run SET finished_at = now(), status = $2, counts = $3::jsonb, error = $4 WHERE run_id = $1",
+                self.run_id, status, json.dumps(self.counts), repr(exc)[:2000] if exc else None)
+        except Exception:  # noqa: BLE001 — the connection may be the thing that failed
+            logger.exception("could not record the end of run %s (%s)", self.run_id, status)
         return False
 
 
@@ -108,6 +111,15 @@ async def sync_once(cfg: Config, conn: asyncpg.Connection, full: bool = False,
                 stats["read"] += len(batch)
                 for table, n in written.items():
                     stats[table] = stats.get(table, 0) + n
+            if since is None:
+                # A full pass must have read everything HAPI holds. Fewer means
+                # paging stopped early: fail loudly rather than record a
+                # watermark that would hide the gap from every later pass.
+                stats["in_hapi"] = await fhir.count(http, cfg.hapi_url, resource_type)
+                if stats["in_hapi"] is not None and stats["read"] < stats["in_hapi"]:
+                    run.counts[resource_type] = stats
+                    raise RuntimeError(
+                        f"{resource_type}: read {stats['read']} of {stats['in_hapi']} resources in HAPI")
             # The pass started before any page was read, so anything changed
             # during it is picked up again next time (writes are idempotent).
             await conn.execute(
@@ -116,9 +128,6 @@ async def sync_once(cfg: Config, conn: asyncpg.Connection, full: bool = False,
                 resource_type, started - timedelta(minutes=5))
             if resource_type == "ImagingStudy":
                 stats.update(await load.link_imaging_procedures(conn))
-            if since is None:
-                # A full pass must have read everything HAPI holds; say so if not.
-                stats["in_hapi"] = await fhir.count(http, cfg.hapi_url, resource_type)
             run.counts[resource_type] = stats
             await run.save()
             logger.info("%s: %s", resource_type, stats)
@@ -180,8 +189,15 @@ async def locked(conn: asyncpg.Connection, coro_factory):
         await conn.execute("SELECT pg_advisory_unlock($1)", db.LOCK_KEY)
 
 
+async def prepare(conn: asyncpg.Connection) -> None:
+    """One-time schema work that must not race another worker."""
+    await db.ensure_indices(conn)
+    await db.ensure_dicom_concepts(conn)
+
+
 async def run_forever(cfg: Config) -> None:
     last_reconcile = None
+    checked_concepts = False
     while True:
         try:
             conn = await connect(cfg)
@@ -190,12 +206,17 @@ async def run_forever(cfg: Config) -> None:
                     logger.warning("vocabulary not loaded (OMOP_VOCAB_DIR=%s); waiting. "
                                    "Run `python -m omop_sync load-vocab`.", cfg.vocab_dir)
                 else:
-                    await db.ensure_indices(conn)
-                    await db.ensure_dicom_concepts(conn)
-                    await locked(conn, lambda: sync_once(cfg, conn))
+                    await locked(conn, lambda c=conn: prepare(c))
+                    if not checked_concepts:
+                        for problem in await check_concepts(conn):
+                            logger.warning("vocabulary mismatch: %s", problem)
+                        checked_concepts = True
+                    await locked(conn, lambda c=conn: sync_once(cfg, c))
                     now = datetime.now(timezone.utc)
-                    if now.hour == cfg.reconcile_hour_utc and last_reconcile != now.date():
-                        await locked(conn, lambda: reconcile(cfg, conn))
+                    # Due when the hour has been reached today and not yet run;
+                    # a sync that overruns the hour still gets its reconcile.
+                    if now.hour >= cfg.reconcile_hour_utc and last_reconcile != now.date():
+                        await locked(conn, lambda c=conn: reconcile(cfg, c))
                         last_reconcile = now.date()
             finally:
                 await conn.close()
@@ -224,14 +245,15 @@ async def main(argv: Optional[List[str]] = None) -> int:
         if args.command == "init":
             print("database and schemas ready")
         elif args.command == "load-vocab":
-            print(json.dumps(await vocab.load(conn, cfg.vocab_dir, force=args.force)))
-            await db.ensure_indices(conn)
-            await db.ensure_dicom_concepts(conn)
+            async def load_all():
+                counts = await vocab.load(conn, cfg.vocab_dir, force=args.force)
+                await prepare(conn)
+                return counts
+            print(json.dumps(await locked(conn, load_all)))
             for problem in await check_concepts(conn):
                 print("WARNING", problem)
         elif args.command == "sync":
-            await db.ensure_indices(conn)
-            await db.ensure_dicom_concepts(conn)
+            await locked(conn, lambda: prepare(conn))
             types = [t.strip() for t in args.types.split(",")] if args.types else None
             unknown = [t for t in types or [] if t not in TRANSFORMS]
             if unknown:

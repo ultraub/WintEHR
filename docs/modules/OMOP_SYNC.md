@@ -46,7 +46,8 @@ data; add DICOM for imaging.
 | Patient | `person`, `death` |
 | Practitioner / Organization | `provider` / `care_site` |
 | Encounter | `visit_occurrence` |
-| Condition, Procedure, Observation, AllergyIntolerance | routed by concept domain (below) |
+| Condition, Procedure, Observation | routed by concept domain (below) |
+| AllergyIntolerance | `observation`: the allergy kind (drug, food, environmental) as the concept, the allergen as the value; a code that is itself a Condition-domain concept goes to `condition_occurrence` |
 | MedicationRequest, MedicationAdministration, Immunization | `drug_exposure` (unless the domain says otherwise) |
 | ImagingStudy | MI-CDM `image_occurrence`, one row per series (below) |
 | (derived) | `observation_period`: one per person, first to last event |
@@ -97,6 +98,10 @@ The medical imaging extension (Park et al. 2024; reference implementation
 - `sync.id_map` maps `(resource type, FHIR id, table, part)` to an integer
   OMOP id, so a re-run updates the same row. References (a condition's
   person, a drug's visit) resolve through it in any order.
+- **Paging** uses `_offset` in `_id` order and ends on an empty page, so it
+  does not depend on the server honouring `_count` (HAPI caps a page at 500).
+  A full pass compares what it read with HAPI's count and fails, without
+  advancing the watermark, if it read less.
 - **Hourly:** each resource type is read with `_lastUpdated` since its
   watermark (`sync.watermark`) and upserted. Rows a resource no longer
   produces are removed in the same transaction.
@@ -108,17 +113,22 @@ The medical imaging extension (Park et al. 2024; reference implementation
 
 ## Querying it
 
-- **Role.** Set `OMOP_READER_PASSWORD` and the worker creates `omop_reader`:
-  read-only (`default_transaction_read_only`), SELECT on schemas `cdm` and
-  `sync`, a five-minute statement timeout, ten connections, and no access to
-  any other database on the server. Use it for every person and tool; the
-  stack's own role is a superuser over the EHR data too.
-- **From outside.** Postgres publishes no port. The optional `omop-db-proxy`
-  service (`--profile omop-public`) publishes it on `OMOP_DB_PUBLIC_PORT`
-  (default 5433). **Limit that port to named source addresses in the host
-  firewall or cloud network rules before starting it.** The connection is
-  not encrypted unless Postgres is configured for TLS; this is synthetic
-  data, and the allow-list is the control.
+- **Role.** Set `OMOP_READER_PASSWORD` and the worker creates `omop_reader`.
+  What keeps it read-only is its grants: SELECT on schemas `cdm` and `sync`
+  and nothing else, plus CONNECT revoked from PUBLIC on the EHR's own
+  database (`POSTGRES_DB`). It also gets `default_transaction_read_only`,
+  a five-minute statement timeout and ten connections. On a shared Postgres
+  server, control who may connect with `pg_hba.conf`; the worker never
+  touches databases other than its own and the EHR's.
+- **From outside.** The prod profile publishes no Postgres port (the dev
+  profile publishes 5432). The optional `omop-db-proxy` service
+  (`--profile omop-public`) publishes the server on `OMOP_DB_PUBLIC_PORT`
+  (default 15432). **It exposes every role and database on that server,
+  the stack's own superuser included, not only `omop_reader`.** Limit the
+  port to named source addresses in the host firewall or cloud network
+  rules before starting it. The connection is not encrypted unless Postgres
+  is configured for TLS; this is synthetic data, and the allow-list is the
+  control.
 - CDM schema and vocabulary schema are both `cdm`.
 
 ## Not built yet

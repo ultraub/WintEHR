@@ -128,16 +128,19 @@ async def ensure_indices(conn: asyncpg.Connection) -> None:
     if await get_meta(conn, "indices_applied"):
         return
     sql = (DDL_DIR / "OMOPCDM_postgresql_5.4_indices.sql").read_text().replace("@cdmDatabaseSchema", CDM_SCHEMA)
-    for statement in sql.split(";"):
-        lines = [l for l in statement.splitlines() if l.strip() and not l.strip().startswith("--")]
-        text = "\n".join(lines).strip()
-        # CLUSTER rewrites each table; it is an optimisation, not needed here.
-        if not text or text.upper().startswith("CLUSTER"):
-            continue
-        await conn.execute(text)
-    await conn.execute(
-        "CREATE INDEX IF NOT EXISTS concept_vocab_code ON cdm.concept (vocabulary_id, concept_code)")
-    await set_meta(conn, "indices_applied", "1")
+    # One transaction: a connection lost part-way leaves nothing behind, so
+    # the next start simply does it again instead of failing on "already exists".
+    async with conn.transaction():
+        for statement in sql.split(";"):
+            lines = [line for line in statement.splitlines() if line.strip() and not line.strip().startswith("--")]
+            text = "\n".join(lines).strip()
+            # CLUSTER rewrites each table; it is an optimisation, not needed here.
+            if not text or text.upper().startswith("CLUSTER"):
+                continue
+            await conn.execute(text)
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS concept_vocab_code ON cdm.concept (vocabulary_id, concept_code)")
+        await set_meta(conn, "indices_applied", "1")
     logger.info("applied CDM indices")
 
 
@@ -154,13 +157,16 @@ async def set_meta(conn: asyncpg.Connection, key: str, value: str) -> None:
 READER_ROLE = "omop_reader"
 
 
-async def ensure_reader(conn: asyncpg.Connection, password: str) -> bool:
+async def ensure_reader(conn: asyncpg.Connection, password: str, guard_databases: tuple = ()) -> bool:
     """Create or refresh the read-only role when OMOP_READER_PASSWORD is set.
 
-    The role can read the OMOP database and nothing else: CONNECT on other
-    databases is taken away from PUBLIC (the stack's own role is a superuser
-    and is unaffected). Needs CREATEROLE; a managed server that refuses is
-    logged and skipped, since the sync itself does not depend on it."""
+    What keeps the role read-only is the grants: SELECT on the two schemas
+    and nothing else (`default_transaction_read_only` is a convenience the
+    role could switch off). CONNECT is revoked from PUBLIC only on the
+    databases named in `guard_databases` (this stack's own EHR database),
+    never on every database of the server: on a shared server that would
+    lock out other roles. Needs CREATEROLE; a server that refuses is logged
+    and skipped, since the sync itself does not depend on it."""
     if not password:
         return False
     try:
@@ -172,9 +178,11 @@ async def ensure_reader(conn: asyncpg.Connection, password: str) -> bool:
             READER_ROLE, password))
         await conn.execute(f"ALTER ROLE {READER_ROLE} SET default_transaction_read_only = on")
         await conn.execute(f"ALTER ROLE {READER_ROLE} SET statement_timeout = '5min'")
-        for other in await conn.fetch("SELECT datname FROM pg_database WHERE datname <> $1 AND NOT datistemplate",
-                                      database):
-            await conn.execute(f'REVOKE CONNECT ON DATABASE "{other["datname"]}" FROM PUBLIC')
+        for other in guard_databases:
+            if other and other != database and await conn.fetchval(
+                    "SELECT 1 FROM pg_database WHERE datname = $1", other):
+                await conn.execute(await conn.fetchval(
+                    "SELECT format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', $1::text)", other))
         await conn.execute(f'GRANT CONNECT ON DATABASE "{database}" TO {READER_ROLE}')
         for schema in (CDM_SCHEMA, "sync"):
             await conn.execute(f"GRANT USAGE ON SCHEMA {schema} TO {READER_ROLE}")

@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from .vocab import Concept
 
-# Type concepts (vocabulary 'Type Concept'), verified at worker start.
+# Type concepts (vocabulary 'Type Concept'); worker.check_concepts verifies them.
 TYPE_EHR = 32817
 TYPE_EHR_PRESCRIPTION = 32838
 TYPE_EHR_ADMINISTRATION = 32818
@@ -493,15 +493,40 @@ def immunization(resource: Dict[str, Any], ctx: Context) -> List[Row]:
                         type_concept_id=TYPE_EHR_ADMINISTRATION))]
 
 
+SNOMED = "http://snomed.info/sct"
+# AllergyIntolerance.category -> the SNOMED concept the observation names;
+# resolved through the vocabulary at run time (several are non-standard and
+# map to a standard concept through 'Maps to').
+ALLERGY_CATEGORY_CODE = {"medication": "416098002", "food": "414285001", "environment": "426232007"}
+ALLERGY_ANY_CODE = "420134006"  # propensity to adverse reaction
+
+
 def allergy(resource: Dict[str, Any], ctx: Context) -> List[Row]:
+    """AllergyIntolerance -> one `observation` row: the allergy kind as the
+    concept and the allergen as the value (the OHDSI convention). A code that
+    is itself a Condition-domain concept ("allergy to penicillin" as a
+    disorder) goes to condition_occurrence as any condition would. Never
+    domain-routed by the allergen: an RxNorm allergen is a Drug concept, and
+    routing by it would record a drug exposure to the thing the patient
+    reacts to.
+    """
     if _entered_in_error(resource):
         return []
     person = _person(resource.get("patient"))
     start = parse_dt(resource.get("onsetDateTime")) or parse_dt(resource.get("recordedDate"))
     if person is None or start is None:
         return ctx.skip("AllergyIntolerance", "no patient or no onset/recorded date")
-    return [route(Event("AllergyIntolerance", resource["id"], ctx.concept(resource.get("code"), "AllergyIntolerance"),
-                        "Observation", person, start, visit=_visit(resource.get("encounter"))))]
+    allergen = ctx.concept(resource.get("code"), "AllergyIntolerance")
+    visit = _visit(resource.get("encounter"))
+    if allergen.concept_id and allergen.domain_id == "Condition":
+        return [route(Event("AllergyIntolerance", resource["id"], allergen, "Condition", person, start, visit=visit))]
+    category = next((c for c in resource.get("category") or [] if c in ALLERGY_CATEGORY_CODE), None)
+    kind = ctx.lookup(SNOMED, ALLERGY_CATEGORY_CODE.get(category, ALLERGY_ANY_CODE), category)
+    kind = Concept(kind.concept_id, kind.source_concept_id, "Observation",
+                   allergen.source_value, allergen.system, allergen.display)
+    event = Event("AllergyIntolerance", resource["id"], kind, "Observation", person, start, visit=visit,
+                  value_concept=allergen, value_text=(resource.get("code") or {}).get("text") or allergen.display)
+    return [route(event)]
 
 
 def _uid(value: Optional[str]) -> Optional[str]:
@@ -539,7 +564,7 @@ def imaging_study(resource: Dict[str, Any], ctx: Context) -> List[Row]:
         "procedure_source_concept_id": code.source_concept_id,
     })]
     endpoint = (ctx.endpoints.get(((resource.get("endpoint") or [{}])[0].get("reference") or "").rpartition("/")[2]) or {})
-    for index, series in enumerate(resource.get("series") or []):
+    for series in resource.get("series") or []:
         series_uid = _uid(series.get("uid"))
         if not series_uid:
             ctx.skip("ImagingStudy", "series without a UID")

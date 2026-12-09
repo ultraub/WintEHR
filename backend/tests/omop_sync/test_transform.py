@@ -272,3 +272,43 @@ def test_unknown_modality_is_zero_and_recorded():
 def test_study_without_a_uid_is_skipped():
     c = ctx()
     assert imaging_study(study(identifier=[]), c) == [] and sum(c.skipped.values()) == 1
+
+
+# ---------------------------------------------------------------- allergies
+
+from omop_sync.transform import allergy  # noqa: E402
+
+VOCAB.update({
+    (RXNORM, "7980"): (1728416, 1728416, "Drug"),            # penicillin G, a Drug-domain ingredient
+    (SNOMED, "91936005"): (4051462, 4051462, "Condition"),    # allergy to penicillin (disorder)
+    (SNOMED, "111088007"): (4000020, 4000020, "Observation"), # latex (substance), observation domain here
+    (SNOMED, "416098002"): (439224, 439224, "Observation"),   # allergy to drug
+    (SNOMED, "414285001"): (4188027, 4188027, "Observation"), # allergy to food
+    (SNOMED, "426232007"): (4144450, 4144450, "Observation"), # environmental allergy
+    (SNOMED, "420134006"): (4172024, 4172024, "Observation"), # propensity to adverse reaction
+})
+
+
+def test_a_drug_allergy_is_an_observation_never_a_drug_exposure():
+    row = allergy({"id": "a1", "patient": {"reference": "Patient/p1"}, "category": ["medication"],
+                   "code": cc(RXNORM, "7980", "Penicillin G"), "recordedDate": "2020-01-01"}, ctx())[0]
+    assert row.table == "observation"
+    v = row.values
+    assert v["observation_concept_id"] == 439224          # allergy to drug
+    assert v["value_as_concept_id"] == 1728416            # the allergen
+    assert v["observation_source_value"] == "7980" and v["value_as_string"] == "Penicillin G"
+
+
+def test_allergy_category_picks_the_kind():
+    env = allergy({"id": "a2", "patient": {"reference": "Patient/p1"}, "category": ["environment"],
+                   "code": cc(SNOMED, "111088007", "Latex"), "recordedDate": "2020-01-01"}, ctx())[0]
+    assert (env.table, env.values["observation_concept_id"], env.values["value_as_concept_id"]) == ("observation", 4144450, 4000020)
+    none = allergy({"id": "a3", "patient": {"reference": "Patient/p1"},
+                    "code": cc(SNOMED, "111088007", "Latex"), "recordedDate": "2020-01-01"}, ctx())[0]
+    assert none.values["observation_concept_id"] == 4172024
+
+
+def test_an_allergy_coded_as_a_disorder_is_a_condition():
+    row = allergy({"id": "a4", "patient": {"reference": "Patient/p1"}, "category": ["medication"],
+                   "code": cc(SNOMED, "91936005", "Allergy to penicillin"), "recordedDate": "2020-01-01"}, ctx())[0]
+    assert row.table == "condition_occurrence" and row.values["condition_concept_id"] == 4051462

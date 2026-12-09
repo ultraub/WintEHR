@@ -11,7 +11,7 @@ def _default_database_url() -> str:
     user = os.getenv("POSTGRES_USER", "emr_user")
     password = os.getenv("POSTGRES_PASSWORD", "emr_password")
     host = os.getenv("OMOP_POSTGRES_HOST", "postgres")
-    return f"postgresql://{quote(user)}:{quote(password)}@{host}:5432/omop"
+    return f"postgresql://{quote(user, safe='')}:{quote(password, safe='')}@{host}:5432/omop"
 
 
 @dataclass(frozen=True)
@@ -25,6 +25,8 @@ class Config:
     hapi_timeout: float
     wado_base_url: str
     reader_password: str
+    # Databases the read-only role must not reach (the EHR's own, by default)
+    guard_databases: tuple
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -38,4 +40,5 @@ class Config:
             hapi_timeout=float(os.getenv("OMOP_HAPI_TIMEOUT", "120")),
             wado_base_url=os.getenv("OMOP_WADO_BASE_URL", "").rstrip("/"),
             reader_password=os.getenv("OMOP_READER_PASSWORD", ""),
+            guard_databases=(os.getenv("POSTGRES_DB", "emr_db"),),
         )

@@ -46,7 +46,7 @@ async def resolve(conn: asyncpg.Connection, refs: Iterable[Ref]) -> Dict[Tuple[s
     keys = sorted({_id_key(r) for r in refs})
     if not keys:
         return {}
-    columns = [list(c) for c in zip(*keys)]
+    columns = [list(c) for c in zip(*keys, strict=True)]
     rows = await conn.fetch(RESOLVE_SQL, *columns)
     return {(r["resource_type"], r["fhir_id"], r["omop_table"], r["part"]): r["omop_id"] for r in rows}
 
@@ -93,7 +93,7 @@ async def _remove_stale(conn: asyncpg.Connection, processed: List[Tuple[str, str
                         kept: Set[Tuple[str, str, str, str]]) -> int:
     if not processed:
         return 0
-    types, fhir_ids = [list(c) for c in zip(*processed)]
+    types, fhir_ids = [list(c) for c in zip(*processed, strict=True)]
     existing = await conn.fetch(
         "SELECT m.resource_type, m.fhir_id, m.omop_table, m.part, m.omop_id FROM sync.id_map m "
         "JOIN unnest($1::text[], $2::text[]) AS i(rt, fid) ON m.resource_type = i.rt AND m.fhir_id = i.fid",

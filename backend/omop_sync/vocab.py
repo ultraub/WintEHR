@@ -59,20 +59,24 @@ async def load(conn: asyncpg.Connection, vocab_dir: str, force: bool = False) ->
         logger.info("vocabulary already loaded; use --force to reload")
         return {}
     counts: Dict[str, int] = {}
-    for filename, table in VOCAB_FILES:
-        path = directory / filename
-        if not path.is_file():
-            logger.info("optional vocabulary file %s not present, skipped", filename)
-            continue
-        with path.open("rb") as handle:
-            header = handle.readline().decode("utf-8").strip().lower().split("\t")
-        await conn.execute(f"TRUNCATE cdm.{table}")
-        # Athena files are tab-separated with no quoting; \b never occurs.
-        result = await conn.copy_to_table(
-            table, schema_name="cdm", source=str(path), columns=header,
-            format="csv", delimiter="\t", quote="\b", header=True)
-        counts[table] = int(result.split()[-1])
-        logger.info("loaded %s: %s rows", table, counts[table])
+    # One transaction: a load that fails part-way leaves the previous
+    # vocabulary in place instead of a half-filled concept table that
+    # is_loaded() would accept.
+    async with conn.transaction():
+        for filename, table in VOCAB_FILES:
+            path = directory / filename
+            if not path.is_file():
+                logger.info("optional vocabulary file %s not present, skipped", filename)
+                continue
+            with path.open("rb") as handle:
+                header = handle.readline().decode("utf-8").strip().lower().split("\t")
+            await conn.execute(f"TRUNCATE cdm.{table}")
+            # Athena files are tab-separated with no quoting; \b never occurs.
+            result = await conn.copy_to_table(
+                table, schema_name="cdm", source=str(path), columns=header,
+                format="csv", delimiter="\t", quote="\b", header=True)
+            counts[table] = int(result.split()[-1])
+            logger.info("loaded %s: %s rows", table, counts[table])
     await conn.execute("ANALYZE")
     return counts
 
@@ -124,7 +128,7 @@ class ConceptLookup:
                   if s in SYSTEM_TO_VOCABULARY and c} - set(self._cache)
         if not wanted:
             return
-        vocabularies, codes = zip(*sorted(wanted))
+        vocabularies, codes = zip(*sorted(wanted), strict=True)
         for row in await self.conn.fetch(LOOKUP_SQL, list(vocabularies), list(codes)):
             self._cache[(row["vocabulary_id"], row["concept_code"])] = (
                 row["standard_id"] or 0, row["source_id"], row["domain_id"])

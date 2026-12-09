@@ -511,15 +511,17 @@ services:
 
   # Optional outside access to the OMOP database (read-only role
   # `omop_reader`). Opt in with `--profile omop-public`. This publishes the
-  # Postgres server on OMOP_DB_PUBLIC_PORT: restrict that port to named
-  # source addresses in the host firewall or cloud network rules first.
+  # whole Postgres server on OMOP_DB_PUBLIC_PORT, every role and database
+  # included: restrict that port to named source addresses in the host
+  # firewall or cloud network rules first. Default 15432; 5433 is taken by
+  # the dicom profile's archive database.
   omop-db-proxy:
     image: nginx:1.25-alpine
     container_name: emr-omop-db-proxy
     profiles: ["omop-public"]
     restart: ${RESTART_POLICY:-unless-stopped}
     ports:
-      - "${OMOP_DB_PUBLIC_PORT:-5433}:5432"
+      - "${OMOP_DB_PUBLIC_PORT:-15432}:5432"
     volumes:
       - ./deploy/omop-db-proxy.conf:/etc/nginx/nginx.conf:ro
     networks:
