@@ -92,8 +92,10 @@ class OrderSelectContext(BaseModel):
     patientId: str = Field(..., description="FHIR Patient ID")
     userId: str = Field(..., description="FHIR Practitioner ID")
     encounterId: Optional[str] = Field(None, description="FHIR Encounter ID")
-    selections: List[str] = Field([], description="Selected order references")
-    draftOrders: Optional[List[Dict[str, Any]]] = Field(None, description="Draft order resources")
+    selections: List[str] = Field([], description="FHIR ids of the selected draftOrders entries, as <resourceType>/<id>")
+    # A Bundle of the draft request resources, per the order-select hook
+    # (the frontend sends buildDraftOrderBundle's output).
+    draftOrders: Optional[Dict[str, Any]] = Field(None, description="Bundle of draft order resources")
 
 
 class EncounterStartContext(BaseModel):
@@ -252,12 +254,21 @@ class CDSHookRequest(BaseModel):
 
 
 # Response Models
+class Coding(BaseModel):
+    """A FHIR Coding, as CDS Hooks uses it (Source.topic, override reasons)."""
+    system: str = Field(..., description="Code system")
+    code: str = Field(..., description="Code")
+    display: Optional[str] = Field(None, description="Human-readable display")
+
+
 class Source(BaseModel):
     """Source information for cards"""
     label: str = Field(..., description="Human-readable name")
     url: Optional[str] = Field(None, description="Source URL")
     icon: Optional[str] = Field(None, description="Icon URL")
-    topic: Optional[str] = Field(None, description="Topic code")
+    # The spec makes topic a Coding. A plain string is still accepted so
+    # existing in-process services that set one keep validating.
+    topic: Optional[Union[Coding, str]] = Field(None, description="Topic (a Coding per CDS Hooks 2.0)")
 
 
 class Link(BaseModel):
@@ -273,6 +284,34 @@ class Action(BaseModel):
     type: ActionType = Field(..., description="Action type")
     description: Optional[str] = Field(None, description="Action description")
     resource: Optional[Dict[str, Any]] = Field(None, description="FHIR resource")
+    resourceId: Optional[str] = Field(
+        None,
+        description="Relative reference (Type/id) to the resource a delete action removes (one string, per CDS Hooks 2.0)",
+    )
+
+
+def _split_resource_id_lists(v):
+    """Older services send a list in Action.resourceId; the spec has one string.
+    A delete with a list becomes one delete per reference. An empty list, or one
+    with a blank entry, is refused (a delete with no target). Any other action
+    type has no use for resourceId, so a list there is dropped and the action
+    stays one."""
+    if not isinstance(v, list):
+        return v
+    out = []
+    for item in v:
+        if isinstance(item, dict) and isinstance(item.get("resourceId"), list):
+            refs = item["resourceId"]
+            if item.get("type") in (ActionType.DELETE, ActionType.DELETE.value):
+                if not refs or not all(isinstance(r, str) and r.strip() for r in refs):
+                    raise ValueError("a delete action needs a resourceId (the list was empty or held a blank entry)")
+                for ref in refs:
+                    out.append({**item, "resourceId": ref})
+            else:
+                out.append({k: x for k, x in item.items() if k != "resourceId"})
+        else:
+            out.append(item)
+    return out
 
 
 class Suggestion(BaseModel):
@@ -280,6 +319,12 @@ class Suggestion(BaseModel):
     label: str = Field(..., description="Suggestion label")
     uuid: Optional[str] = Field(None, description="Suggestion UUID")
     actions: Optional[List[Action]] = Field(None, description="Actions to perform")
+
+    @field_validator('actions', mode='before')
+    @classmethod
+    def one_action_per_resource_id(cls, v):
+        return _split_resource_id_lists(v)
+
     create: Optional[List[Dict[str, Any]]] = Field(None, description="Resources to create")
     update: Optional[List[Dict[str, Any]]] = Field(None, description="Resources to update")
     delete: Optional[List[Dict[str, Any]]] = Field(None, description="Resources to delete")
@@ -395,6 +440,11 @@ class AcceptedSuggestion(BaseModel):
             "if absent, only the feedback analytics row is recorded."
         ),
     )
+
+    @field_validator('actions', mode='before')
+    @classmethod
+    def one_action_per_resource_id(cls, v):
+        return _split_resource_id_lists(v)
 
 
 class FeedbackItem(BaseModel):

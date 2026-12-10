@@ -84,9 +84,7 @@ describe('useOrderSelectHook', () => {
     expect(request.context.draftOrders.resourceType).toBe('Bundle');
     expect(request.context.draftOrders.entry).toHaveLength(1);
     expect(request.context.selections).toHaveLength(1);
-    expect(request.context.selections[0]).toMatch(
-      /^Bundle\/cds-draft-[a-f0-9-]+#ServiceRequest\/draft-1$/
-    );
+    expect(request.context.selections).toEqual(['ServiceRequest/draft-1']);
   });
 
   test('preserves an already-prefixed userId', async () => {
@@ -147,7 +145,7 @@ describe('useOrderSelectHook', () => {
     await flush();
     expect(calls[0].request.context.draftOrders.entry[0].resource.resourceType)
       .toBe('MedicationRequest');
-    expect(calls[0].request.context.selections[0]).toMatch(/#MedicationRequest\/draft-1$/);
+    expect(calls[0].request.context.selections).toEqual(['MedicationRequest/draft-1']);
   });
 
   test('handles Immunization resources via vaccineCode code key', async () => {
@@ -160,6 +158,6 @@ describe('useOrderSelectHook', () => {
     await flush();
     expect(calls[0].request.context.draftOrders.entry[0].resource.resourceType)
       .toBe('Immunization');
-    expect(calls[0].request.context.selections[0]).toMatch(/#Immunization\/draft-1$/);
+    expect(calls[0].request.context.selections).toEqual(['Immunization/draft-1']);
   });
 });

@@ -30,14 +30,25 @@ The CDS Hooks module implements the HL7 CDS Hooks 2.0 specification, providing c
 - **rules_engine/**: Clinical rules engine integration
 
 ### Implemented Hooks
+The authoritative list is the `HookType` enum in `models.py` (mirrored in
+`frontend/src/constants/cdsHookTypes.js`). The ones the chart fires most:
+
 1. **patient-view**: Triggered when opening a patient chart
-2. **medication-prescribe**: Fired during medication ordering
-3. **order-review**: Activated during order review
-4. **encounter-start**: Triggered at encounter initiation
-5. **encounter-discharge**: Fired during discharge planning
+2. **order-select**: Fired while an order is being composed. `context.draftOrders`
+   is a collection Bundle of the drafts and `context.selections` holds the FHIR
+   ids of the focused ones as `<resourceType>/<id>` (for example
+   `ServiceRequest/draft-1`). Earlier builds sent `Bundle/<id>#<resourceType>/<id>`;
+   the reference service `order-composition-context` accepts both.
+3. **order-sign**: Fired when orders are signed
+4. **medication-prescribe** (deprecated by CDS Hooks in favor of order-select and
+   order-sign): still fired by the medication dialog for compatibility, and
+   labelled deprecated in CDS Studio. (`order-review`, deprecated in the same
+   notice, is not implemented.)
+5. **encounter-start**: Triggered at encounter initiation
+6. **encounter-discharge**: Fired during discharge planning
 
 Draft reporting hooks (hookVersion 0.1.0, not yet in the published hook library; see `docs/CDS_HOOKS_REPORTING.md`):
-6. **report-create**, 7. **report-view**, 8. **report-assist**, 9. **report-review**, 10. **report-sign**: diagnostic report lifecycle
+7. **report-create**, 8. **report-view**, 9. **report-assist**, 10. **report-review**, 11. **report-sign**: diagnostic report lifecycle
 
 ### Pre-configured CDS Services
 ```python
