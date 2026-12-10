@@ -153,6 +153,11 @@ MODULE_ROUTERS = {
         ("Inpatient census", "api.inpatient.router", "router",
          {"tags": ["Inpatient"]}),
     ],
+    # FHIR -> OMOP CDM sync: the API half only reports status; the sync is a
+    # separate container (backend/omop_sync/, compose profile `omop`).
+    "omop-sync": [
+        ("OMOP Sync", "api.omop_sync.router", "router", {"tags": ["OMOP Sync"]}),
+    ],
     "command-center": [
         # Admin console (docs/COMMAND_CENTER.md). Every route is admin-only;
         # a deployment that wants no admin surface at all disables the key.

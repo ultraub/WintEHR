@@ -350,6 +350,7 @@ services:
       - WINTEHR_ADMIN_PASSWORD=${WINTEHR_ADMIN_PASSWORD:-}
       - HAPI_FHIR_TIMEOUT=${HAPI_FHIR_TIMEOUT:-30}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - OMOP_DATABASE_URL=${OMOP_DATABASE_URL:-}
       - CONTROL_PLANE_URL=${CONTROL_PLANE_URL:-http://control-plane:9000}
       - CONTROL_PLANE_TOKEN=${CONTROL_PLANE_TOKEN:-}
       - DICOM_QIDO_URL=${DICOM_QIDO_URL:-http://arc:8080/dcm4chee-arc/aets/DCM4CHEE/rs/}
@@ -409,6 +410,7 @@ services:
       - WINTEHR_ADMIN_PASSWORD=${WINTEHR_ADMIN_PASSWORD:-}
       - HAPI_FHIR_TIMEOUT=${HAPI_FHIR_TIMEOUT:-30}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - OMOP_DATABASE_URL=${OMOP_DATABASE_URL:-}
       - CONTROL_PLANE_URL=${CONTROL_PLANE_URL:-http://control-plane:9000}
       - CONTROL_PLANE_TOKEN=${CONTROL_PLANE_TOKEN:-}
       - DICOM_QIDO_URL=${DICOM_QIDO_URL:-http://arc:8080/dcm4chee-arc/aets/DCM4CHEE/rs/}
@@ -475,6 +477,57 @@ services:
   # ============================================================
   # PRODUCTION-ONLY SERVICES
   # ============================================================
+
+  # OMOP sync worker (optional module `omop-sync`; docs/modules/OMOP_SYNC.md).
+  # Its own profile: start it with `--profile omop` beside dev or prod. Reads
+  # FHIR from HAPI every hour and writes an OMOP CDM v5.4 database (`omop`,
+  # in the same Postgres server unless OMOP_DATABASE_URL points elsewhere).
+  # One way only; it never writes to HAPI. Same image as the backend.
+  omop-sync:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: emr-omop-sync
+    profiles: ["omop"]
+    restart: ${RESTART_POLICY:-unless-stopped}
+    entrypoint: []
+    command: ["python", "-m", "omop_sync", "run"]
+    healthcheck:
+      disable: true
+    environment:
+      - PYTHONUNBUFFERED=1
+      - POSTGRES_USER=${POSTGRES_USER:-emr_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-emr_password}
+      - OMOP_DATABASE_URL=${OMOP_DATABASE_URL:-}
+      - HAPI_FHIR_URL=http://hapi-fhir:8080/fhir
+      - OMOP_SYNC_INTERVAL_SECONDS=${OMOP_SYNC_INTERVAL_SECONDS:-3600}
+      - OMOP_RECONCILE_HOUR_UTC=${OMOP_RECONCILE_HOUR_UTC:-7}
+      - OMOP_WADO_BASE_URL=${OMOP_WADO_BASE_URL:-}
+      - OMOP_READER_PASSWORD=${OMOP_READER_PASSWORD:-}
+      - OMOP_VOCAB_DIR=/vocab
+    volumes:
+      # An Athena vocabulary bundle (never committed: some of it is licensed).
+      - ${OMOP_VOCAB_DIR:-./data/omop_vocabulary}:/vocab:ro
+    networks:
+      - emr-network
+
+  # Optional outside access to the OMOP database (read-only role
+  # `omop_reader`). Opt in with `--profile omop-public`. This publishes the
+  # whole Postgres server on OMOP_DB_PUBLIC_PORT, every role and database
+  # included: restrict that port to named source addresses in the host
+  # firewall or cloud network rules first. Default 15432; 5433 is taken by
+  # the dicom profile's archive database.
+  omop-db-proxy:
+    image: nginx:1.25-alpine
+    container_name: emr-omop-db-proxy
+    profiles: ["omop-public"]
+    restart: ${RESTART_POLICY:-unless-stopped}
+    ports:
+      - "${OMOP_DB_PUBLIC_PORT:-15432}:5432"
+    volumes:
+      - ./deploy/omop-db-proxy.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - emr-network
 
   # Nginx Reverse Proxy (Production)
   nginx:

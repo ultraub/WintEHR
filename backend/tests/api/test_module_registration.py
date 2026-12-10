@@ -37,6 +37,7 @@ MODULE_PREFIX = {
     "questionnaires": "/api/questionnaires",
     "inpatient": "/api/inpatient",
     "command-center": "/api/command-center",
+    "omop-sync": "/api/omop-sync",
 }
 
 

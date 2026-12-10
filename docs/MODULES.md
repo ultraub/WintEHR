@@ -319,6 +319,7 @@ A workspace module is not always the right tool. In order of preference:
 | Key | What it is | Frontend surface | Status |
 |---|---|---|---|
 | `flowsheets` | Nursing vitals flowsheet (time × vital grid over Observations) | Flowsheet tab | pilot — live |
+| `omop-sync` | FHIR to OMOP CDM v5.4 sync: a separate worker container (compose profile `omop`) plus a read-only status API. `docs/modules/OMOP_SYNC.md` | none yet (API only) | in development on branch `feat/omop-sync` |
 | `inpatient` | Census board (admitted + recent stays over Encounters) | Unit Census page + patient-header bed chip (first slot contribution) | live |
 | `imaging` | DICOM services + imaging studies (needs a dcm4chee VNA) | Imaging tab (core, for now) | converted from core |
 | `ai-tools` | UI Composer + Clinical Canvas (need LLM API keys) | — | converted from core |
