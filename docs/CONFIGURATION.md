@@ -329,6 +329,16 @@ services:
 
 **Validation**: Ports must be 1-65535, no duplicates.
 
+**Bind address (dev profile)**: the dev profile publishes these ports on
+`127.0.0.1`. Set `DEV_BIND_ADDR` in `.env` (for example `0.0.0.0`) to listen
+on another address; see [DEPLOYMENT.md](DEPLOYMENT.md#development-with-hot-reload)
+for when that is safe. Write an IPv6 address in brackets
+(`DEV_BIND_ADDR=[::]`, `DEV_BIND_ADDR=[fd00::5]`), as in Compose's own
+`[::1]:8888:8080` port syntax. The prod profile publishes only nginx and ignores it.
+On Linux, Docker Engine before 28.0.0 lets another machine on the same network
+segment reach ports published to `127.0.0.1`; use Engine 28.0.0 or later, or a
+host firewall rule, before relying on the loopback default on a shared network.
+
 #### services.container_names
 
 **Type**: Object

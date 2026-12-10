@@ -43,6 +43,7 @@ deployment using the prod profile (`./deploy.sh --environment prod`).
 | Backend API not exposed on host | `backend-prod`, same | Forces all client traffic through nginx |
 | dcm4chee ports loopback-only | `ldap`/`db`/`arc` publish `127.0.0.1:389`, `:5433`, `:8080`, `:8443`, `:9990` | WildFly admin console and DIMSE ports are reachable from the host only, never from the network (PR #215). Omit the stack entirely with `--skip-dicom`. |
 | Only nginx 80/443 published | `nginx` service `ports:` (`HTTP_PORT`/`HTTPS_PORT`) | Single ingress |
+| Dev profile ports loopback-only | `redis-dev`, `postgres-dev`, `hapi-fhir-dev`, `backend-dev`, `frontend-dev` publish on `${DEV_BIND_ADDR:-127.0.0.1}`; pinned by `backend/tests/deploy/test_compose_dev_ports.py` | A dev box on a shared network no longer exposes an unauthenticated HAPI and a Postgres with the example password. `DEV_BIND_ADDR=0.0.0.0` restores the old behaviour for closed classroom networks. Needs Docker Engine 28.0.0 or later on Linux: older Engines let a machine on the same network segment reach ports published to `127.0.0.1`, so use a host firewall rule there |
 | HTTP → HTTPS redirect | `deploy/nginx-prod.conf.template` port-80 server: ACME challenge path, else `301` to HTTPS | Plain HTTP is never served |
 | TLS 1.2 + 1.3 only | `ssl_protocols TLSv1.2 TLSv1.3; ssl_ciphers HIGH:!aNULL:!MD5` | Disables SSLv3, TLS 1.0/1.1, weak ciphers |
 | HSTS with includeSubDomains | nginx `add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always` | Forces HTTPS in browser memory |
@@ -314,6 +315,7 @@ For an InfoSec review of a specific deployment, walk through:
 - [ ] `docker ps --format '{{.Names}}\t{{.Status}}'` — all healthy?
 - [ ] `docker inspect emr-backend --format '{{.Config.User}}'` — should be `emruser` not blank
 - [ ] `sudo ss -tlnp | grep -E ':(5432|6379|8080|8888|3000|8000)'` — only `127.0.0.1:8080` (dcm4chee) may appear; nothing on `0.0.0.0`/`*`
+- [ ] `grep -E '^[[:space:]]*(export[[:space:]]+)?DEV_BIND_ADDR=' .env`: should print nothing or `127.0.0.1` (it only affects the dev profile, which an exposed host should not run)
 - [ ] `sudo ss -tlnp | grep -E ':(389|5433|8443|9990)'` — dcm4chee ports bound to `127.0.0.1` only (or absent with `--skip-dicom`)
 - [ ] `curl -sI https://<domain>/` — HSTS, X-Frame-Options, X-Content-Type-Options, Content-Security-Policy present?
 - [ ] `curl -sI http://<domain>/` — returns 301 redirect to HTTPS?
@@ -338,6 +340,7 @@ Kept so an auditor can see what landed after their last review.
 
 | Date | PR | Change |
 |---|---|---|
+| 2026-12-08 | #418 | Dev-profile ports (Redis, Postgres, HAPI, backend, frontend) bind to `127.0.0.1` by default; `DEV_BIND_ADDR` opts back into a wider address. Prod and dicom bindings unchanged |
 | 2026-11-21 | #373 | Audit tab: admins can read the FHIR `AuditEvent` trail (settings, roles, jobs, SMART apps, restarts, logins) from the Command Center; read-only, `admin` permission |
 | 2026-11-21 | #372 | Sidecar gains read-only `/host` (disk, memory, load) and `/certificates` (`openssl x509` on `certbot/conf/live`, never keys); the Status tab's readiness checklist tells admins when `POSTGRES_PASSWORD` / `JWT_SECRET_KEY` are still example values (names only, never values) |
 | 2026-11-20 | #369 | Control-plane sidecar: Docker socket in one token-gated, allow-listed container; backend proxies container logs / restarts / update check / config view (env names only) |

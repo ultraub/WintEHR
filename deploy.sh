@@ -187,7 +187,8 @@ Configuration:
   3. Run: ./deploy.sh
 
 Docker Compose Profiles:
-  dev  - Development mode with hot reload, all ports exposed
+  dev  - Development mode with hot reload, ports published on 127.0.0.1
+         (set DEV_BIND_ADDR in .env to listen on another address)
   prod - Production mode with nginx, SSL, optimized settings
 
 For more information, see docs/DEPLOYMENT.md
@@ -511,6 +512,17 @@ echo -e "${BLUE}⏳ Waiting for services to be healthy...${NC}"
 # Use port variables from .env or defaults (these only apply in the dev
 # profile — prod doesn't publish these ports externally).
 HAPI_PORT="${HAPI_FHIR_PORT:-8888}"
+# Dev ports listen on DEV_BIND_ADDR (default 127.0.0.1). When it names one
+# specific address, that is where to reach them; otherwise localhost works.
+DEV_HOST="localhost"
+if [ "$PROFILE" = "dev" ]; then
+    case "${DEV_BIND_ADDR:-}" in
+        ""|0.0.0.0|::|"[::]"|127.0.0.1|::1|"[::1]") ;;
+        \[*) DEV_HOST="$DEV_BIND_ADDR" ;;
+        *:*) DEV_HOST="[$DEV_BIND_ADDR]" ;;
+        *) DEV_HOST="$DEV_BIND_ADDR" ;;
+    esac
+fi
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 
 # Health checks work under both profiles. The HAPI FHIR image is minimal Java
@@ -832,7 +844,7 @@ echo -e "${BLUE}🔍 Verifying deployment...${NC}"
 # Check resource counts
 echo "   Checking FHIR resources..."
 for resource_type in Patient Condition Observation MedicationRequest; do
-    count=$(curl -s "http://localhost:${HAPI_PORT}/fhir/${resource_type}?_summary=count" | \
+    count=$(curl -s "http://${DEV_HOST}:${HAPI_PORT}/fhir/${resource_type}?_summary=count" | \
             grep -o '"total":[0-9]*' | cut -d: -f2 || echo "0")
     printf "   %-20s %s\n" "$resource_type:" "$count"
 done
@@ -851,9 +863,9 @@ echo ""
 echo "Profile: $PROFILE"
 echo ""
 echo "Service URLs:"
-echo "  Frontend:    http://localhost:${FRONTEND_PORT}"
-echo "  Backend API: http://localhost:${BACKEND_PORT}"
-echo "  HAPI FHIR:   http://localhost:${HAPI_PORT}/fhir"
+echo "  Frontend:    http://${DEV_HOST}:${FRONTEND_PORT}"
+echo "  Backend API: http://${DEV_HOST}:${BACKEND_PORT}"
+echo "  HAPI FHIR:   http://${DEV_HOST}:${HAPI_PORT}/fhir"
 echo ""
 
 if [ "$PROFILE" = "prod" ] && [ "$SSL_DOMAIN" != "localhost" ]; then

@@ -356,8 +356,9 @@ sudo ss -tlnp | grep -E "(:80|:443|:389|:5432|:5433|:6379|:8080|:8443|:8888|:300
 
 Prod should show **only** 80 and 443 on `0.0.0.0`/`*`. The dcm4chee ports
 (389, 5433, 8080, 8443, 9990) may appear bound to `127.0.0.1` — that is
-expected. If you see 5432/6379/8888/3000/8000 on `0.0.0.0`, you are running
-the `dev` profile.
+expected. The `dev` profile binds 5432/6379/8888/3000/8000 to `127.0.0.1`; if
+you see them on `0.0.0.0`, you are running the `dev` profile with
+`DEV_BIND_ADDR` set, which no client deployment should do.
 
 See [SECURITY.md](SECURITY.md) for the full security posture.
 
