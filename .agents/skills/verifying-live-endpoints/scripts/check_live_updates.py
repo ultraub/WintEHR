@@ -255,8 +255,14 @@ def main() -> int:
                 ok = False
                 break
             created.append(cid)
+            # Straight to HAPI, each step is announced only after HAPI delivers
+            # it and the bridge re-reads the resource, so give each step time to
+            # land before the next changes what a re-read would find.
+            step_pause = args.settle if args.hapi_url else 0
+            time.sleep(step_pause)
             made["code"]["text"] += " (edited)"
             http("PUT", f"{write_base}/Condition/{cid}", write_token, made, args.timeout)
+            time.sleep(step_pause)
             deleted, _ = http("DELETE", f"{write_base}/Condition/{cid}", write_token,
                               timeout=args.timeout)
             if deleted in (200, 204):

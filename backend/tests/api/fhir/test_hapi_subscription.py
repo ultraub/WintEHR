@@ -51,6 +51,7 @@ class FakeHapi:
 def bridge(monkeypatch):
     b = hs.HapiSubscriptionBridge(hapi=FakeHapi())
     b.enabled, b.secret = True, "s3cret"
+    b._counts = hs.Counters("test:", redis_url="")
     monkeypatch.setattr(hs, "bridge", b)
     sent = []
     monkeypatch.setattr(
@@ -89,7 +90,8 @@ def test_write_is_reread_from_hapi_and_announced(client, bridge):
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("application/fhir+json")
     assert bridge.sent == [("updated", "Condition", "c1", "p1")]  # HAPI's copy, not the payload
-    assert bridge.received == 1 and bridge.announced == 1
+    status = client.get("/api/fhir-subscriptions/status").json()
+    assert (status["received"], status["announced"]) == (1, 1)
 
 
 def test_first_version_is_a_create(client, bridge):
@@ -125,15 +127,45 @@ def test_desired_subscription_shape():
     s = hs.desired_subscription("http://b/notify", "tok")
     assert s["id"] == hs.SUBSCRIPTION_ID and s["criteria"] == "[*]"
     assert s["channel"] == {
+        "extension": [{"url": hs.SEND_DELETES_EXTENSION, "valueBoolean": True}],  # on the channel
         "type": "rest-hook", "endpoint": "http://b/notify", "payload": "application/fhir+json",
         "header": [f"{hs.HEADER_NAME}: tok"],
     }
-    assert s["extension"] == [{"url": hs.SEND_DELETES_EXTENSION, "valueBoolean": True}]
 
 
-def test_register_puts_the_subscription(bridge):
+def test_register_puts_the_subscription_when_hapi_lacks_it(bridge):
     asyncio.run(bridge.register())
     assert bridge.hapi.updates[0][:2] == ("Subscription", hs.SUBSCRIPTION_ID)
+    assert bridge.state == "registered"
+
+
+def test_register_leaves_a_matching_subscription_alone(bridge):
+    wanted = hs.desired_subscription(bridge.endpoint, bridge.secret)
+    bridge.hapi.resources[("Subscription", hs.SUBSCRIPTION_ID)] = {
+        **wanted, "status": "active", "meta": {"versionId": "3"},
+        "channel": {**wanted["channel"],  # HAPI adds its own bits
+                    "extension": [*wanted["channel"]["extension"], {"url": "x"}]},
+    }
+    asyncio.run(bridge.register())
+    assert bridge.hapi.updates == [] and bridge.state == "registered"
+
+
+def test_register_rewrites_a_subscription_hapi_switched_off(bridge):
+    wanted = hs.desired_subscription(bridge.endpoint, bridge.secret)
+    bridge.hapi.resources[("Subscription", hs.SUBSCRIPTION_ID)] = {**wanted, "status": "error"}
+    asyncio.run(bridge.register())
+    assert len(bridge.hapi.updates) == 1
+
+
+def test_register_tolerates_losing_the_startup_race(bridge):
+    wanted = hs.desired_subscription(bridge.endpoint, bridge.secret)
+
+    async def conflict(resource_type, resource_id, resource):
+        bridge.hapi.resources[("Subscription", resource_id)] = {**wanted, "status": "requested"}
+        raise FHIRClientError("conflict", status_code=409)
+
+    bridge.hapi.update = conflict
+    asyncio.run(bridge.register())
     assert bridge.state == "registered"
 
 
@@ -183,3 +215,11 @@ def test_once_store_in_memory_expires():
         assert await store.first_time("k")  # ttl 0: expired at once
 
     asyncio.run(run())
+
+
+def test_register_rewrites_when_deletes_are_not_requested(bridge):
+    wanted = hs.desired_subscription(bridge.endpoint, bridge.secret)
+    channel = {k: v for k, v in wanted["channel"].items() if k != "extension"}
+    bridge.hapi.resources[("Subscription", hs.SUBSCRIPTION_ID)] = {**wanted, "status": "active", "channel": channel}
+    asyncio.run(bridge.register())
+    assert len(bridge.hapi.updates) == 1

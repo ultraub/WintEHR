@@ -72,13 +72,59 @@ def desired_subscription(endpoint: str, secret: str, criteria: str = "[*]") -> D
         "reason": "WintEHR live updates: announce writes made directly to HAPI",
         "criteria": criteria,
         "channel": {
+            # HAPI reads its send-delete-messages flag from the channel element.
+            "extension": [{"url": SEND_DELETES_EXTENSION, "valueBoolean": True}],
             "type": "rest-hook",
             "endpoint": endpoint,
             "payload": "application/fhir+json",
             "header": [f"{HEADER_NAME}: {secret}"],
         },
-        "extension": [{"url": SEND_DELETES_EXTENSION, "valueBoolean": True}],
     }
+
+
+class Counters:
+    """Totals across uvicorn workers (Redis INCR), or per process without Redis."""
+
+    def __init__(self, prefix: str, redis_url: Optional[str] = None):
+        self.prefix = prefix
+        self._redis_url = redis_url if redis_url is not None else os.getenv("REDIS_URL")
+        self._redis: Any = None
+        self._checked = False
+        self._memory: Dict[str, int] = {}
+
+    async def _client(self) -> Any:
+        if self._checked:
+            return self._redis
+        self._checked = True
+        if self._redis_url:
+            try:
+                import redis.asyncio as aioredis
+
+                client = aioredis.from_url(self._redis_url, socket_connect_timeout=3)
+                await client.ping()
+                self._redis = client
+            except Exception as exc:  # noqa: BLE001 — counts stay per worker
+                logger.info("Subscription counters are per worker: Redis unreachable (%s)", exc)
+        return self._redis
+
+    async def bump(self, name: str) -> None:
+        client = await self._client()
+        try:
+            if client is not None:
+                await client.incr(self.prefix + name)
+                return
+        except Exception:  # noqa: BLE001
+            pass
+        self._memory[name] = self._memory.get(name, 0) + 1
+
+    async def get(self, name: str) -> int:
+        client = await self._client()
+        try:
+            if client is not None:
+                return int(await client.get(self.prefix + name) or 0)
+        except Exception:  # noqa: BLE001
+            pass
+        return self._memory.get(name, 0)
 
 
 class HapiSubscriptionBridge:
@@ -91,8 +137,7 @@ class HapiSubscriptionBridge:
         self._task: Optional[asyncio.Task] = None
         self.state = "enabled" if self.enabled else "disabled"
         self.detail: Optional[str] = None
-        self.received = 0
-        self.announced = 0
+        self._counts = Counters("wintehr:fhir-subscriptions:")
         self.last_received_at: Optional[str] = None
 
     @property
@@ -140,12 +185,48 @@ class HapiSubscriptionBridge:
         logger.warning("Gave up registering the live-update Subscription: %s", self.detail)
 
     async def register(self) -> Dict[str, Any]:
-        """PUT the desired Subscription (update-as-create; idempotent)."""
+        """Make HAPI hold the desired Subscription; write only when it differs.
+
+        Every worker runs this at startup. Reading first keeps the usual case
+        (already registered) to one GET, and a 409 from HAPI means another
+        worker won the race to write the same thing.
+        """
         resource = desired_subscription(self.endpoint, self.secret, self.criteria)
-        stored = await self.hapi.update("Subscription", SUBSCRIPTION_ID, resource)
+        stored = await self._stored()
+        if stored is not None and self._matches(stored, resource):
+            self.state, self.detail = "registered", None
+            return stored
+        try:
+            stored = await self.hapi.update("Subscription", SUBSCRIPTION_ID, resource)
+        except FHIRClientError as exc:
+            if exc.status_code != 409:
+                raise
+            stored = await self._stored()
+            if stored is None or not self._matches(stored, resource):
+                raise
         self.state, self.detail = "registered", None
         logger.info("Live-update Subscription registered: HAPI -> %s", self.endpoint)
         return stored
+
+    async def _stored(self) -> Optional[Dict[str, Any]]:
+        try:
+            return await self.hapi.read("Subscription", SUBSCRIPTION_ID)
+        except FHIRClientError as exc:
+            if exc.status_code in (404, 410):
+                return None
+            raise
+
+    @staticmethod
+    def _matches(stored: Dict[str, Any], wanted: Dict[str, Any]) -> bool:
+        """Same criteria and channel (deletes included), and not switched off or errored."""
+        if stored.get("status") not in ("requested", "active"):
+            return False
+        channel = dict(stored.get("channel") or {})
+        channel["extension"] = [
+            e for e in channel.get("extension") or [] if e.get("url") == SEND_DELETES_EXTENSION
+        ]
+        channel = {k: v for k, v in channel.items() if k in wanted["channel"]}
+        return stored.get("criteria") == wanted["criteria"] and channel == wanted["channel"]
 
     # --- deliveries ---------------------------------------------------------
 
@@ -155,7 +236,7 @@ class HapiSubscriptionBridge:
 
     async def on_write(self, resource_type: str, resource_id: str) -> str:
         """HAPI says a resource was created or updated: announce what HAPI holds."""
-        self._count()
+        await self._count()
         if resource_type in SILENT_RESOURCE_TYPES:
             return "ignored"
         try:
@@ -167,23 +248,23 @@ class HapiSubscriptionBridge:
         version = (resource.get("meta") or {}).get("versionId")
         action = "created" if version == "1" else "updated"
         if notification_service.schedule_write(action, resource_type, resource_id, resource, patient_id_of(resource)):
-            self.announced += 1
+            await self._counts.bump("announced")
             return action
         return "skipped"
 
     async def on_delete(self, resource_type: str, resource_id: str, counted: bool = False) -> str:
         if not counted:
-            self._count()
+            await self._count()
         if resource_type in SILENT_RESOURCE_TYPES:
             return "ignored"
         patient_id = resource_id if resource_type == "Patient" else await self._patient_of_deleted(resource_type, resource_id)
         if notification_service.schedule_write("deleted", resource_type, resource_id, None, patient_id):
-            self.announced += 1
+            await self._counts.bump("announced")
             return "deleted"
         return "skipped"
 
-    def _count(self) -> None:
-        self.received += 1
+    async def _count(self) -> None:
+        await self._counts.bump("received")
         self.last_received_at = datetime.now(timezone.utc).isoformat()
 
     async def _patient_of_deleted(self, resource_type: str, resource_id: str) -> Optional[str]:
@@ -211,10 +292,10 @@ class HapiSubscriptionBridge:
             "subscription_id": SUBSCRIPTION_ID,
             "endpoint": self.endpoint,
             "criteria": self.criteria,
-            "received": self.received,
-            "announced": self.announced,
-            "duplicates_dropped": notification_service.duplicates_dropped,
-            "last_received_at": self.last_received_at,
+            "received": await self._counts.get("received"),
+            "announced": await self._counts.get("announced"),
+            "duplicates_dropped_by_this_worker": notification_service.duplicates_dropped,
+            "last_received_at_by_this_worker": self.last_received_at,
             "hapi_status": None,
         }
         if self.enabled:
