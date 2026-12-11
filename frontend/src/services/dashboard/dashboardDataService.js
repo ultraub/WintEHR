@@ -666,7 +666,7 @@ class DashboardDataService {
       });
 
       // No alerts is an empty list. A placeholder entry here was counted as
-      // "1 Active" by the dashboard (issue #164); the page renders the empty state.
+      // "1 Active" by the dashboard (GitHub issue 164); the page renders the empty state.
 
       // Get active medication count
       const activeMedications = await fhirClient.search('MedicationRequest', {
