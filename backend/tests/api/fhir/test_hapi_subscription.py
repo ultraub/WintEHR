@@ -100,6 +100,13 @@ def test_first_version_is_a_create(client, bridge):
     assert bridge.sent[0][0] == "created"
 
 
+def test_create_delivered_after_an_update_is_still_a_create(client, bridge):
+    # HAPI delivered v1 a few seconds late; HAPI now holds v2. New item, current content.
+    delivered = {**CONDITION, "meta": {"versionId": "1"}}
+    client.put("/api/fhir-subscriptions/notify/Condition/c1", json=delivered, headers=AUTH)
+    assert bridge.sent == [("created", "Condition", "c1", "p1")]
+
+
 def test_delete_names_the_patient_from_history(client, bridge):
     r = client.delete("/api/fhir-subscriptions/notify/Condition/c1", headers=AUTH)
     assert r.status_code == 200

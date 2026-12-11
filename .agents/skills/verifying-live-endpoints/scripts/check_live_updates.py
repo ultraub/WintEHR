@@ -258,7 +258,7 @@ def main() -> int:
             # Straight to HAPI, each step is announced only after HAPI delivers
             # it and the bridge re-reads the resource, so give each step time to
             # land before the next changes what a re-read would find.
-            step_pause = args.settle if args.hapi_url else 0
+            step_pause = 2 * args.settle if args.hapi_url else 0  # HAPI delivers up to ~4s late
             time.sleep(step_pause)
             made["code"]["text"] += " (edited)"
             http("PUT", f"{write_base}/Condition/{cid}", write_token, made, args.timeout)

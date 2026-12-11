@@ -234,8 +234,15 @@ class HapiSubscriptionBridge:
         token = request.headers.get(HEADER_NAME, "")
         return bool(token) and hmac.compare_digest(token, self.secret)
 
-    async def on_write(self, resource_type: str, resource_id: str) -> str:
-        """HAPI says a resource was created or updated: announce what HAPI holds."""
+    async def on_write(self, resource_type: str, resource_id: str, delivered_version: Optional[str] = None) -> str:
+        """HAPI says a resource was created or updated: announce what HAPI holds.
+
+        HAPI delivers a few seconds after the write, so the re-read may find a
+        newer version than the one delivered. The content announced is the
+        current one; the action is "created" if either the delivered or the
+        current version is the first, so a create followed at once by an
+        update still reaches screens as a new item.
+        """
         await self._count()
         if resource_type in SILENT_RESOURCE_TYPES:
             return "ignored"
@@ -246,7 +253,7 @@ class HapiSubscriptionBridge:
                 return await self.on_delete(resource_type, resource_id, counted=True)
             raise
         version = (resource.get("meta") or {}).get("versionId")
-        action = "created" if version == "1" else "updated"
+        action = "created" if "1" in (version, delivered_version) else "updated"
         if notification_service.schedule_write(action, resource_type, resource_id, resource, patient_id_of(resource)):
             await self._counts.bump("announced")
             return action
@@ -338,10 +345,21 @@ async def notify_write(resource_type: str, resource_id: str, request: Request):
     if rejected:
         return rejected
     try:
-        outcome = await bridge.on_write(resource_type, resource_id)
+        outcome = await bridge.on_write(resource_type, resource_id, await _delivered_version(request))
     except FHIRClientError as exc:
         return _outcome(503, "error", f"could not read {resource_type}/{resource_id}: {exc}")
     return _outcome(200, "information", outcome)
+
+
+async def _delivered_version(request: Request) -> Optional[str]:
+    """`meta.versionId` of the payload HAPI delivered, if it sent one."""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 — no or malformed payload: just re-read
+        return None
+    meta = body.get("meta") if isinstance(body, dict) else None
+    version = meta.get("versionId") if isinstance(meta, dict) else None
+    return str(version) if version is not None else None
 
 
 @router.post("/notify/{resource_type}", include_in_schema=False)
@@ -358,7 +376,7 @@ async def notify_create(resource_type: str, request: Request):
     if not resource_id:
         return _outcome(400, "error", "no resource id in the notification")
     try:
-        outcome = await bridge.on_write(resource_type, str(resource_id))
+        outcome = await bridge.on_write(resource_type, str(resource_id), await _delivered_version(request))
     except FHIRClientError as exc:
         return _outcome(503, "error", f"could not read {resource_type}/{resource_id}: {exc}")
     return _outcome(200, "information", outcome)
