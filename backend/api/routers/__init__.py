@@ -87,6 +87,8 @@ ROUTERS = [
      {"tags": ["WebSocket"]}),
     ("WebSocket monitoring", "api.websocket.monitoring", "router",
      {"tags": ["WebSocket Monitoring"]}),
+    ("HAPI subscription bridge", "api.fhir.hapi_subscription", "router",
+     {"tags": ["FHIR subscriptions"]}),
     ("FHIR schemas", "api.fhir.routers.schema", "router", {"tags": ["FHIR Schemas"]}),
     ("FHIR schemas v2", "api.fhir.routers.capability", "router",
      {"tags": ["FHIR Schemas V2"]}),

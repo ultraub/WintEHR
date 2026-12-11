@@ -4,13 +4,36 @@ import asyncio
 import logging
 from typing import Optional, Dict, Any
 from .connection_manager import manager
+from .once import OnceStore
 
 logger = logging.getLogger(__name__)
 
 
 # Written on nearly every request and shown in no live view — broadcasting
-# them would only add traffic.
-SILENT_RESOURCE_TYPES = frozenset({"AuditEvent", "Provenance"})
+# them would only add traffic. Subscription is the backend's own
+# live-update hook (api/fhir/hapi_subscription.py).
+SILENT_RESOURCE_TYPES = frozenset({"AuditEvent", "Provenance", "Subscription"})
+
+
+def dedupe_key(
+    action: str,
+    resource_type: str,
+    resource_id: str,
+    resource_data: Optional[Dict[str, Any]],
+) -> Optional[str]:
+    """One key per stored version of a resource, or None when unknown.
+
+    A write made through the backend is announced by the proxy or
+    HAPIFHIRClient and again by HAPI's REST-hook Subscription; both carry
+    the same `meta.versionId`, so the second announcement is dropped. A
+    resource without a version (an empty PATCH response, a test stub) is
+    never deduplicated.
+    """
+    if action == "deleted":
+        return f"{resource_type}/{resource_id}/deleted"
+    meta = (resource_data or {}).get("meta") if isinstance(resource_data, dict) else None
+    version = meta.get("versionId") if isinstance(meta, dict) else None
+    return f"{resource_type}/{resource_id}/v{version}" if version else None
 
 
 def patient_id_of(resource: Optional[Dict[str, Any]]) -> Optional[str]:
@@ -34,6 +57,23 @@ class FHIRNotificationService:
     swallowed, because notifying must never break the write path that
     triggered it.
     """
+
+    def __init__(self, once: Optional[OnceStore] = None):
+        self.once = once or OnceStore()
+        self.duplicates_dropped = 0
+
+    async def _once(self, key: str, coro):
+        """Run the broadcast unless this version was already announced."""
+        try:
+            fresh = await self.once.first_time(key)
+        except Exception as exc:  # noqa: BLE001 — when in doubt, broadcast
+            logger.debug("Dedupe check failed (%s); broadcasting", exc)
+            fresh = True
+        if not fresh:
+            self.duplicates_dropped += 1
+            coro.close()
+            return
+        await coro
 
     async def _safe_broadcast(self, **kwargs):
         try:
@@ -132,10 +172,12 @@ class FHIRNotificationService:
             else:
                 return False
             try:
-                asyncio.get_running_loop().create_task(coro)
+                loop = asyncio.get_running_loop()
             except RuntimeError:
                 coro.close()  # no event loop (a sync script) — nothing to notify
                 return False
+            key = dedupe_key(action, resource_type, resource_id, resource_data)
+            loop.create_task(self._once(key, coro) if key else coro)
             return True
         except Exception as exc:  # noqa: BLE001 — broadcasting must never break a write
             logger.warning(f"FHIR write broadcast skipped: {exc}")
