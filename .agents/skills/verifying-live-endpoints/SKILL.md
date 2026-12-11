@@ -89,7 +89,10 @@ thing". For the endpoint or flow you changed:
   ```
 
   It writes and then deletes test Conditions, so the rule in step 1 about
-  shared servers applies. Then open the same patient in two browser windows
+  shared servers applies. Add `--hapi-url http://localhost:8888/fhir` to
+  write straight to HAPI instead of through the backend: that proves the
+  HAPI Subscription bridge (`backend/api/fhir/hapi_subscription.py`) is
+  announcing writes the backend never saw, which the default run cannot. Then open the same patient in two browser windows
   and watch one while writing in the other; the script proves delivery, not
   that the screen redraws.
 - **Config, proxy or compose changes**: check from outside the container, at

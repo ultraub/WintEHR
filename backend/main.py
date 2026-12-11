@@ -127,6 +127,14 @@ async def startup_event():
         await ws_manager.start_relay()
     except Exception as exc:  # noqa: BLE001 — live updates must not stop the app
         logging.getLogger("main").warning("WebSocket relay not started: %s", exc)
+    # Ask HAPI to call us back on every write (api/fhir/hapi_subscription.py), so
+    # writes that bypass the backend reach open screens too.
+    try:
+        from api.fhir.hapi_subscription import bridge as hapi_bridge
+
+        hapi_bridge.start()
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger("main").warning("HAPI subscription bridge not started: %s", exc)
     # Command Center health history: one sampler loop per worker, elected per tick
     # (api/command_center/status_history.py). COMMAND_CENTER_SAMPLE_SECONDS=0 disables.
     try:
@@ -143,6 +151,12 @@ async def shutdown_event():
         from api.websocket.connection_manager import manager as ws_manager
 
         await ws_manager.stop_relay()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from api.fhir.hapi_subscription import bridge as hapi_bridge
+
+        hapi_bridge.stop()
     except Exception:  # noqa: BLE001
         pass
     await close_db()

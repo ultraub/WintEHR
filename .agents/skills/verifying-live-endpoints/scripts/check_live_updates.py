@@ -184,6 +184,11 @@ def main() -> int:
     ap.add_argument("--settle", type=float, default=1.5,
                     help="seconds to wait for messages after each round")
     ap.add_argument("--timeout", type=float, default=30.0)
+    ap.add_argument("--hapi-url", default=None,
+                    help="write the test Conditions straight to this HAPI base "
+                         "(e.g. http://localhost:8888/fhir) instead of through the "
+                         "backend, to prove the HAPI Subscription bridge delivers "
+                         "writes that bypass the backend")
     args = ap.parse_args()
     if args.sessions < 3:
         ap.error("--sessions must be at least 3")
@@ -212,6 +217,13 @@ def main() -> int:
         return 2
     patient, other = ids
 
+    # Where the test writes go: the backend's FHIR proxy (announces its own
+    # writes) or HAPI itself (only the Subscription bridge can announce those).
+    write_base = f"{args.hapi_url.rstrip('/')}" if args.hapi_url else f"{base}/fhir/R4"
+    write_token = None if args.hapi_url else token
+    if args.hapi_url:
+        print(f"  writing straight to HAPI at {write_base} (bypassing the backend)")
+
     watchers = args.sessions - 2
     sessions: list[Session] = []
     created: list[str] = []
@@ -236,16 +248,22 @@ def main() -> int:
                     "code": "active"}]},
                 "code": {"text": f"{MARKER} {r + 1}"},
             }
-            status, made = http("POST", f"{base}/fhir/R4/Condition", token, body, args.timeout)
+            status, made = http("POST", f"{write_base}/Condition", write_token, body, args.timeout)
             cid = made.get("id")
             if not cid:
                 print(f"  round {r + 1}: create failed (http {status})")
                 ok = False
                 break
             created.append(cid)
+            # Straight to HAPI, each step is announced only after HAPI delivers
+            # it and the bridge re-reads the resource, so give each step time to
+            # land before the next changes what a re-read would find.
+            step_pause = 2 * args.settle if args.hapi_url else 0  # HAPI delivers up to ~4s late
+            time.sleep(step_pause)
             made["code"]["text"] += " (edited)"
-            http("PUT", f"{base}/fhir/R4/Condition/{cid}", token, made, args.timeout)
-            deleted, _ = http("DELETE", f"{base}/fhir/R4/Condition/{cid}", token,
+            http("PUT", f"{write_base}/Condition/{cid}", write_token, made, args.timeout)
+            time.sleep(step_pause)
+            deleted, _ = http("DELETE", f"{write_base}/Condition/{cid}", write_token,
                               timeout=args.timeout)
             if deleted in (200, 204):
                 created.remove(cid)
@@ -277,7 +295,7 @@ def main() -> int:
         ok = False
     finally:
         for cid in created:  # a round that died half way
-            http("DELETE", f"{base}/fhir/R4/Condition/{cid}", token, timeout=args.timeout)
+            http("DELETE", f"{write_base}/Condition/{cid}", write_token, timeout=args.timeout)
         for s in sessions:
             s.close()
 
