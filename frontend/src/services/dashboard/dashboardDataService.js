@@ -665,18 +665,8 @@ class DashboardDataService {
         });
       });
 
-      // If no real alerts found, return empty array instead of mock data
-      if (clinicalAlerts.length === 0) {
-        clinicalAlerts.push({
-          id: 1,
-          type: 'Info',
-          severity: 'low',
-          patient: 'System',
-          message: 'No active clinical alerts',
-          timestamp: new Date().toISOString(),
-          status: 'active'
-        });
-      }
+      // No alerts is an empty list. A placeholder entry here was counted as
+      // "1 Active" by the dashboard (issue #164); the page renders the empty state.
 
       // Get active medication count
       const activeMedications = await fhirClient.search('MedicationRequest', {

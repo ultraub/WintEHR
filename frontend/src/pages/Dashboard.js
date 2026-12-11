@@ -199,6 +199,9 @@ function Dashboard() {
     );
   }
 
+  const activeClinicalAlertCount =
+    medicationSafety?.clinicalAlerts?.filter(a => a.status === 'active').length || 0;
+
   return (
     <Box sx={{ maxWidth: 1200, mx: 'auto' }}>
       {/* The page sits on the deep ground (router: ground 'deep'), so anything
@@ -578,13 +581,18 @@ function Dashboard() {
                   <Typography variant="subtitle1" fontWeight="bold">
                     Active Clinical Alerts
                   </Typography>
-                  <Chip 
-                    label={`${medicationSafety?.clinicalAlerts?.filter(a => a.status === 'active').length || 0} Active`} 
-                    color="error" 
-                    size="small" 
+                  <Chip
+                    label={`${activeClinicalAlertCount} Active`}
+                    color={activeClinicalAlertCount > 0 ? 'error' : 'default'}
+                    size="small"
                   />
                 </Box>
                 <Stack spacing={1} sx={{ maxHeight: 280, overflow: 'auto' }}>
+                  {!medicationSafety?.clinicalAlerts?.length && (
+                    <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>
+                      No active clinical alerts.
+                    </Typography>
+                  )}
                   {medicationSafety?.clinicalAlerts?.map((alert) => (
                     <Paper
                       key={alert.id}

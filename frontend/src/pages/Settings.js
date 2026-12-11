@@ -1,4 +1,5 @@
-import React, { useState, useContext, useCallback } from 'react';
+import React, { useState, useContext, useCallback, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Box,
   Paper,
@@ -480,8 +481,16 @@ function ProfileTab() {
 // Settings Page
 // ---------------------------------------------------------------------------
 
+const TAB_PARAM = { appearance: 0, display: 1, profile: 2 };
+
 const Settings = () => {
-  const [tab, setTab] = useState(0);
+  // ?tab=profile (the account menu's Profile item) opens that tab
+  const [searchParams] = useSearchParams();
+  const requested = TAB_PARAM[searchParams.get('tab')];
+  const [tab, setTab] = useState(requested ?? 0);
+  useEffect(() => {
+    if (requested !== undefined) setTab(requested);
+  }, [requested]);
   const muiTheme = useTheme();
 
   return (
