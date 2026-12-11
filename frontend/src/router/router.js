@@ -157,6 +157,11 @@ export const router = createBrowserRouter([
     element: <Navigate to="/command-center" replace />
   },
   {
+    // The account menu's Profile item. The profile lives on the Settings page.
+    path: '/profile',
+    element: <Navigate to="/settings?tab=profile" replace />
+  },
+  {
     path: '/settings',
     element: page(<Settings />)
   },
