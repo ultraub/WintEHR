@@ -2,7 +2,7 @@
 
 Guide to WintEHR platform documentation.
 
-**Last Updated**: 2026-11-29
+**Last Updated**: 2026-12-11
 
 ---
 
@@ -29,6 +29,11 @@ Guide to WintEHR platform documentation.
   of a module, the scaffolder (`scripts/new-module.py`), per-deployment
   disable flags, and when an external CDS service or SMART app is the better
   extension mechanism
+- **[Command Center](COMMAND_CENTER.md)** – The admin console: build order of
+  its slices (status, settings, jobs, logs, tab policy, roles, SMART apps,
+  modules, control plane, readiness, audit) and why it is shaped that way
+- **[OMOP Sync](modules/OMOP_SYNC.md)** – Optional FHIR → OMOP CDM v5.4 worker
+  (compose profile `omop`), its status API, and how to load a vocabulary
 - **[Screenshots](screenshots/)** – Captured from a live deployment; used by
   the README
 

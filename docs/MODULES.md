@@ -319,14 +319,14 @@ A workspace module is not always the right tool. In order of preference:
 | Key | What it is | Frontend surface | Status |
 |---|---|---|---|
 | `flowsheets` | Nursing vitals flowsheet (time × vital grid over Observations) | Flowsheet tab | pilot — live |
-| `omop-sync` | FHIR to OMOP CDM v5.4 sync: a separate worker container (compose profile `omop`) plus a read-only status API. `docs/modules/OMOP_SYNC.md` | none yet (API only) | in development on branch `feat/omop-sync` |
+| `omop-sync` | FHIR to OMOP CDM v5.4 sync: a separate worker container (compose profile `omop`) plus a read-only status API. `docs/modules/OMOP_SYNC.md` | none yet (API only) | live (PR #420) |
 | `inpatient` | Census board (admitted + recent stays over Encounters) | Unit Census page + patient-header bed chip (first slot contribution) | live |
 | `imaging` | DICOM services + imaging studies (needs a dcm4chee VNA) | Imaging tab (core, for now) | converted from core |
 | `ai-tools` | UI Composer + Clinical Canvas (need LLM API keys) | — | converted from core |
 | `quality-analytics` | Quality measures + analytics reporting | Population Health nav section (Analytics / Quality / Care Gaps pages) | full module (backend + pages) |
 | `scheduling` | Scheduling | Schedule page + nav item | full module (backend + pages) |
 | `questionnaires` | Questionnaires | — | converted from core |
-| `command-center` | Admin console: deployment status (slice 1), then settings, jobs, tab policy, module management (`docs/COMMAND_CENTER.md`) | Command Center page in the Administration nav section | slice 1 — live |
+| `command-center` | Admin console: status, settings, jobs, logs, tab/section policy, roles, SMART apps, module management, control plane, readiness, audit (`docs/COMMAND_CENTER.md`) | Command Center page in the Administration nav section | live — slices 1–12 shipped |
 
 `scheduling` and `quality-analytics` are fully coherent since Phase 1 of
 the platform roadmap: one key removes their backend routers, routes, and
