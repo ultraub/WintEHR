@@ -67,5 +67,5 @@ pylibjpeg-libjpeg==2.5.0
 anthropic==0.120.0
 python-dotenv==1.2.4
 # LLM Providers
-openai>=1.0.0
+openai>=3.66.0
 google-generativeai>=0.3.0
