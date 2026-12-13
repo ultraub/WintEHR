@@ -11,7 +11,7 @@
     "@monaco-editor/react": "^4.7.0",
     "@mui/icons-material": "^5.18.0",
     "@mui/lab": "^5.0.0-alpha.155",
-    "@mui/material": "^5.18.0",
+    "@mui/material": "^9.6.0",
     "@mui/x-data-grid": "^6.20.4",
     "@mui/x-date-pickers": "^6.20.2",
     "@mui/x-tree-view": "^6.17.0",
