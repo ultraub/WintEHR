@@ -104,3 +104,19 @@ async def test_seed_reconcile_leaves_rule_rows_to_their_own_plan_definition():
     hapi = AsyncMock()
     assert await reconcile_visual_services(db, hapi) == []
     hapi.read.assert_not_awaited(); hapi.update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_inlines_a_studio_valueset_for_medication_sets():
+    rule = {**RULE, "sets": {**RULE["sets"], "ACEi": {"kind": "MedicationRequest", "codes": {"valueset": "http://h/ValueSet/acei"}, "status": ["active"]}}}
+    rows = MagicMock(); rows.all.return_value = [("http://h/ValueSet/acei", [{"system": "http://www.nlm.nih.gov/research/umls/rxnorm", "code": "314076", "display": "lisinopril 10 MG Oral Tablet"}])]
+    rows.scalar_one_or_none.return_value = None
+    db = AsyncMock(); db.execute = AsyncMock(return_value=rows); db.add = MagicMock()
+    svc = VisualBuilderService(db=db, hapi_client=AsyncMock())
+    config = VisualServiceConfigCreate(service_id="k-vs", name="K vs", service_type="rule-based", hook_type="patient-view",
+                                       conditions=rule, card={**CARD}, display_config={"presentationMode": "popup"})
+    with patch("api.cds_studio.visual_builder_service.materialize_cql_service", AsyncMock(return_value=ARTIFACTS)):
+        row = await svc.create_visual_service(config=config, current_user=MagicMock())
+    assert 'define "ACEi": [MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "ACEi code" and X.status in { \'active\' }' in row.cql_source
+    assert "valueset " not in row.cql_source
+    assert row.conditions["sets"]["ACEi"]["codes"] == {"valueset": "http://h/ValueSet/acei"}  # the document keeps the reference

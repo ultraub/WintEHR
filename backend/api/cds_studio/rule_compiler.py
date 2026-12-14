@@ -77,8 +77,19 @@ def library_name_for(service_id: str) -> str:
     return name
 
 
-def compile_rule(rule: RuleDocument, *, service_id: str, hook_type: str = "patient-view") -> CompiledRule:
-    c = _Compiler(rule, service_id, hook_type)
+def compile_rule(
+    rule: RuleDocument,
+    *,
+    service_id: str,
+    hook_type: str = "patient-view",
+    valueset_codes: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+) -> CompiledRule:
+    """`valueset_codes` maps a ValueSet canonical URL to its member codes
+    (the Studio's composed ValueSets). Only kinds in `_CODE_IN_WHERE` use it:
+    their ValueSet is inlined as a concept so the filter can stay in the where
+    clause (the engine's in-memory `in "VS"` test fails on HAPI 8.8.0-1 with
+    an empty-body $expand). Other kinds keep the ValueSet retrieve."""
+    c = _Compiler(rule, service_id, hook_type, valueset_codes or {})
     return c.run()
 
 
@@ -93,8 +104,10 @@ def s(text: str) -> str:
 
 
 class _Compiler:
-    def __init__(self, rule: RuleDocument, service_id: str, hook_type: str):
+    def __init__(self, rule: RuleDocument, service_id: str, hook_type: str, valueset_codes: Optional[Dict[str, List[Dict[str, Any]]]] = None):
         self.rule = rule
+        self.valueset_codes = valueset_codes or {}
+        self._valueset_retrieve: set = set()  # where-clause kinds whose ValueSet has no known expansion
         self.service_id = service_id
         self.hook_type = hook_type
         self.library_name = library_name_for(service_id)
@@ -152,22 +165,34 @@ class _Compiler:
                 self.warnings.append(f"set {name!r}: no code filter, the retrieve reads every {ev.kind} of the patient")
             self.data_requirements.append(req)
             return ""
+        codings: List[Dict[str, Any]]
         if ev.codes.valueset:
-            vs_name = f"{name} ValueSet"
-            self.header.append(f"valueset {q(vs_name)}: {s(ev.codes.valueset)}")
             req["codeFilter"] = [{"path": "code", "valueSet": ev.codes.valueset}]
             self.data_requirements.append(req)
-            return q(vs_name)
+            expansion = self.valueset_codes.get(ev.codes.valueset) if ev.kind in _CODE_IN_WHERE else None
+            if not expansion:
+                if ev.kind in _CODE_IN_WHERE:
+                    self._valueset_retrieve.add(name)
+                    self.warnings.append(
+                        f"set {name!r}: ValueSet {ev.codes.valueset} is not a Studio ValueSet, so the retrieve carries it; "
+                        f"HAPI 8.8 reads every {ev.kind} on the server for that form (seconds per patient). Prefer codes or a composed ValueSet."
+                    )
+                vs_name = f"{name} ValueSet"
+                self.header.append(f"valueset {q(vs_name)}: {s(ev.codes.valueset)}")
+                return q(vs_name)
+            codings = [dict(c) for c in expansion]
+        else:
+            codings = [c.model_dump(exclude_none=True) for c in ev.codes.codes]
+            req["codeFilter"] = [{"path": "code", "code": codings}]
+            self.data_requirements.append(req)
         code_names = []
-        for i, coding in enumerate(ev.codes.codes, 1):
-            code_name = f"{name} code" if len(ev.codes.codes) == 1 else f"{name} code {i}"
+        for i, coding in enumerate(codings, 1):
+            code_name = f"{name} code" if len(codings) == 1 else f"{name} code {i}"
             self.header.append(
-                f"code {q(code_name)}: {s(coding.code)} from {q(self._system_name(coding.system))}"
-                + (f" display {s(coding.display)}" if coding.display else "")
+                f"code {q(code_name)}: {s(str(coding['code']))} from {q(self._system_name(coding['system']))}"
+                + (f" display {s(coding['display'])}" if coding.get('display') else "")
             )
             code_names.append(code_name)
-        req["codeFilter"] = [{"path": "code", "code": [c.model_dump(exclude_none=True) for c in ev.codes.codes]}]
-        self.data_requirements.append(req)
         if len(code_names) == 1:
             return q(code_names[0])
         concept_name = f"{name} codes"
@@ -179,10 +204,9 @@ class _Compiler:
     def _emit_set(self, name: str, ev: EventSet) -> None:
         term = self._terminology[name]
         clauses: List[str] = []
-        if term and ev.kind in _CODE_IN_WHERE:
+        if term and ev.kind in _CODE_IN_WHERE and name not in self._valueset_retrieve:
             retrieve = f"[{ev.kind}]"
-            concept = f"FHIRHelpers.ToConcept(X.{_CODE_IN_WHERE[ev.kind]} as FHIR.CodeableConcept)"
-            clauses.append(f"{concept} in {term}" if ev.codes and ev.codes.valueset else f"{concept} ~ {term}")
+            clauses.append(f"FHIRHelpers.ToConcept(X.{_CODE_IN_WHERE[ev.kind]} as FHIR.CodeableConcept) ~ {term}")
         else:
             retrieve = f"[{ev.kind}: {term}]" if term else f"[{ev.kind}]"
         statuses = list(ev.status)

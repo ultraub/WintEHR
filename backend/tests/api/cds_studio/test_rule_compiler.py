@@ -106,7 +106,7 @@ def test_code_filters_declare_terminology_once_per_system():
     assert 'valueset "Statins ValueSet": \'http://example.org/vs/statins\'' in cql
     d = _defines(cql)
     assert d["HTN"] == '[Condition: "HTN codes"] X where exists (X.clinicalStatus.coding SC where SC.code in { \'active\' })'
-    assert d["Statins"] == '[MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) in "Statins ValueSet" and X.status in { \'active\' }'
+    assert d["Statins"] == '[MedicationRequest: "Statins ValueSet"] X where X.status in { \'active\' }'  # no expansion given: retrieve form
     assert d["Applicability"] == 'exists "HTN" and not exists "Statins"'
 
 
@@ -299,3 +299,23 @@ def test_medication_codes_filter_in_the_where_clause_not_the_retrieve():
     assert d["ACEi"] == '[MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "ACEi codes" and X.status in { \'active\' }'
     assert d["One"] == '[MedicationStatement] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "One code"'
     assert d["K"] == '[Observation: "K code"] X'
+
+
+def test_medication_valueset_is_inlined_from_the_studio_expansion_or_falls_back_to_the_retrieve():
+    rx = "http://www.nlm.nih.gov/research/umls/rxnorm"
+    rule = _rule(sets={"ACEi": {"kind": "MedicationRequest", "codes": {"valueset": "http://x/ValueSet/acei"}},
+                       "Dm": {"kind": "Condition", "codes": {"valueset": "http://x/ValueSet/dm"}}}, named={}, when={"exists": "ACEi"})
+    expansion = {"http://x/ValueSet/acei": [{"system": rx, "code": "314076", "display": "lisinopril 10 MG Oral Tablet"}, {"system": rx, "code": "29046"}],
+                 "http://x/ValueSet/dm": [{"system": "http://snomed.info/sct", "code": "44054006"}]}
+    compiled = compile_rule(rule, service_id="x", hook_type="patient-view", valueset_codes=expansion)
+    d = _defines(compiled.cql)
+    assert d["ACEi"] == '[MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "ACEi codes"'
+    assert 'code "ACEi code 1": \'314076\' from "RxNorm" display \'lisinopril 10 MG Oral Tablet\'' in compiled.cql
+    assert d["Dm"] == '[Condition: "Dm ValueSet"] X'  # other kinds keep the ValueSet retrieve
+    assert 'valueset "Dm ValueSet": \'http://x/ValueSet/dm\'' in compiled.cql
+    assert compiled.warnings == []
+    assert compiled.data_requirements[0] == {"type": "MedicationRequest", "codeFilter": [{"path": "code", "valueSet": "http://x/ValueSet/acei"}]}
+    # no expansion known: the retrieve carries the ValueSet (correct, slow) and says so
+    compiled = compile_rule(rule, service_id="x", hook_type="patient-view")
+    assert _defines(compiled.cql)["ACEi"] == '[MedicationRequest: "ACEi ValueSet"] X'
+    assert len(compiled.warnings) == 1 and "reads every MedicationRequest" in compiled.warnings[0]

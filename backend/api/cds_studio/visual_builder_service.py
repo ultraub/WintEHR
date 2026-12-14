@@ -153,7 +153,29 @@ class _RuleCompileResponse(BaseModel):
     hapi_issues: List[_CQLValidateIssue] = Field(default_factory=list)
 
 
-def compile_rule_document(conditions: Any, card_config: Any, *, service_id: str, hook_type: str):
+async def valueset_codes_for_rule(conditions: Any, db: AsyncSession) -> Dict[str, List[Dict[str, Any]]]:
+    """Member codes of the Studio ValueSets that a rule's medication sets name,
+    keyed by canonical URL; the compiler inlines them (see `compile_rule`)."""
+    from .rule_compiler import _CODE_IN_WHERE
+
+    sets = conditions.get("sets", {}) if isinstance(conditions, dict) else {}
+    urls = {
+        (ev.get("codes") or {}).get("valueset")
+        for ev in sets.values()
+        if isinstance(ev, dict) and ev.get("kind") in _CODE_IN_WHERE and (ev.get("codes") or {}).get("valueset")
+    }
+    if not urls:
+        return {}
+    result = await db.execute(
+        select(VisualValueSet.hapi_canonical_url, VisualValueSet.codes).where(
+            VisualValueSet.hapi_canonical_url.in_(urls), VisualValueSet.deleted_at.is_(None)
+        )
+    )
+    return {url: list(codes or []) for url, codes in result.all()}
+
+
+def compile_rule_document(conditions: Any, card_config: Any, *, service_id: str, hook_type: str,
+                          valueset_codes: Optional[Dict[str, List[Dict[str, Any]]]] = None):
     """Rule-based services: validate the document, mirror the card into it,
     compile. Returns (rule_dict, cql). Raises HTTPException(400) with the
     reason, so a bad block never reaches HAPI."""
@@ -169,7 +191,7 @@ def compile_rule_document(conditions: Any, card_config: Any, *, service_id: str,
     rule_dict = {**conditions, "card": card_from_config(card)}
     try:
         rule = RuleDocument.model_validate(rule_dict)
-        compiled = compile_rule(rule, service_id=service_id, hook_type=hook_type)
+        compiled = compile_rule(rule, service_id=service_id, hook_type=hook_type, valueset_codes=valueset_codes)
     except ValidationError as exc:
         problems = "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors()[:5])
         raise HTTPException(status_code=400, detail=f"Rule is not valid: {problems}")
@@ -293,6 +315,7 @@ class VisualBuilderService:
             if rule_mode:
                 conditions_as_dicts, cql_source = compile_rule_document(
                     config.conditions, config.card_config, service_id=config.service_id, hook_type=config.hook_type,
+                    valueset_codes=await valueset_codes_for_rule(config.conditions, self.db),
                 )
                 await _validate_cql_valueset_urls(cql_source, self.db)
             elif cql_mode:
@@ -589,6 +612,7 @@ class VisualBuilderService:
             if is_rule_service_type(service.service_type) and needs_cql_rematerialize:
                 service.conditions, service.cql_source = compile_rule_document(
                     service.conditions, service.card_config, service_id=service.service_id, hook_type=service.hook_type,
+                    valueset_codes=await valueset_codes_for_rule(service.conditions, self.db),
                 )
                 await _validate_cql_valueset_urls(service.cql_source, self.db)
 
@@ -1187,7 +1211,10 @@ class VisualBuilderService:
             return _RuleCompileResponse(ok=False, issues=issues or ["nothing to compile"])
         try:
             rule = RuleDocument.model_validate(rule_dict)
-            compiled = compile_rule(rule, service_id=body.service_id or "preview", hook_type=body.hook_type)
+            compiled = compile_rule(
+                rule, service_id=body.service_id or "preview", hook_type=body.hook_type,
+                valueset_codes=await valueset_codes_for_rule(rule_dict, self.db),
+            )
         except (ValidationError, ValueError) as exc:
             issues.append(str(exc))
             return _RuleCompileResponse(ok=False, rule=rule_dict, issues=issues)

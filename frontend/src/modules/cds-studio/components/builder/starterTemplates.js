@@ -46,15 +46,23 @@ const ACE_INHIBITOR_POTASSIUM_RULE = {
       status: ['active'],
       window: null
     },
-    'Potassium results': {
+    'Recent potassium results': {
       kind: 'Observation',
       codes: { codes: [{ system: 'http://loinc.org', code: '2823-3', display: 'Potassium [Moles/volume] in Serum or Plasma' }] },
       status: ['final', 'amended', 'corrected'],
       window: { last: 6, unit: 'months' }
+    },
+    // Unwindowed twin so the card can show the last result the chart does
+    // hold; the windowed set above is empty whenever the card fires.
+    'Potassium results': {
+      kind: 'Observation',
+      codes: { codes: [{ system: 'http://loinc.org', code: '2823-3', display: 'Potassium [Moles/volume] in Serum or Plasma' }] },
+      status: ['final', 'amended', 'corrected'],
+      window: null
     }
   },
   named: { 'Latest potassium': { select: 'latest', of: 'Potassium results' } },
-  when: { all: [{ exists: 'ACE inhibitor orders' }, { not: { exists: 'Potassium results' } }] }
+  when: { all: [{ exists: 'ACE inhibitor orders' }, { not: { exists: 'Recent potassium results' } }] }
 };
 
 export const STARTER_TEMPLATES = [
@@ -72,7 +80,7 @@ export const STARTER_TEMPLATES = [
       conditions: ACE_INHIBITOR_POTASSIUM_RULE,
       card: {
         summary: 'Potassium not checked in six months on an ACE inhibitor',
-        detail: 'ACE inhibitors raise potassium. Check a basic metabolic panel; the most recent result was {Latest potassium.value} {Latest potassium.unit} on {Latest potassium.date}.',
+        detail: 'ACE inhibitors raise potassium. Order a basic metabolic panel. Last potassium on record: {Latest potassium.value} {Latest potassium.unit} on {Latest potassium.date}.',
         indicator: 'warning',
         source: { label: 'KDIGO / drug monitoring' },
         suggestions: [],
