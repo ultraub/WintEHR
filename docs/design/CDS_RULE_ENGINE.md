@@ -5,6 +5,9 @@ Nothing here is built yet.
 
 ## 1. The problem
 
+*(As of 2026-12-13. The visual path described here was retired in phase 3b;
+the section stands as the record of what the design answered.)*
+
 The Studio has two authoring paths that a learner can finish: write CQL by
 hand, or build a condition tree in the Visual Builder. The CQL path is as
 expressive as CQL. The visual path is a flat predicate list over nine data
@@ -265,8 +268,8 @@ HAPI into its 3 GB heap limit. Keep a time budget per rule in mind for phase 3.
 | 0 spike | done 2026-12-13 | §8 |
 | 1 model + compiler + Show CQL | merged (#435) | `backend/api/cds_studio/rule_model.py`, `rule_legacy.py`, `rule_compiler.py`; `POST /api/cds-visual-builder/rules/compile`; `RuleCQLPreview.jsx`; golden tests in `backend/tests/api/cds_studio/golden/` |
 | 2 builder on the rule model | merged (#438) | `rule-based` service type (`runs_on_cql`), `compile_rule_document` on create/update, `RuleBuilder.jsx` + `ruleModel.js`, wizard default type, ACE-inhibitor/potassium template |
-| 3a explain, cohort, deploy smoke test, seeds as rule documents, start-up migration of condition trees | in review | `CQLBridge.evaluate`, `_explain` / `preview_cohort` / `_refuse_deploy_if_rule_cannot_evaluate` in `visual_builder_service.py`, `Check 1..n` defines in the compiler, `seed_reconcile.migrate_legacy_condition_trees` + `materialize_rule_services`, `RuleExplanation.jsx`, `CohortPreview.jsx` |
-| 3b retire the Python evaluator and the condition builder UI | not started | once no deployment holds a `condition-based` row the migration could not convert |
+| 3a explain, cohort, deploy smoke test, seeds as rule documents, start-up migration of condition trees | merged (#439) | `CQLBridge.evaluate`, `_explain` / `preview_cohort` / `_refuse_deploy_if_rule_cannot_evaluate` in `visual_builder_service.py`, `Check 1..n` defines in the compiler, `seed_reconcile.migrate_legacy_condition_trees` + `materialize_rule_services`, `RuleExplanation.jsx`, `CohortPreview.jsx` |
+| 3b retire the Python evaluator and the condition builder UI | in review | `visual_service_provider.py`, `ConditionBuilder.jsx` and the `vb-*` PlanDefinitions deleted; `normalize_service_type` / `rule_from_conditions` convert old ids and payloads; `seed_reconcile` sets what it cannot convert INACTIVE |
 
 ## 8. Phase 0 spike results (2026-12-13, wintehrdev)
 

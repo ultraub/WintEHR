@@ -5,9 +5,8 @@
  * the templates from `Library/$data-requirements`. They can then edit the
  * generated queries, add custom ones, or delete the irrelevant ones.
  *
- * For visual condition-based services, the table starts populated with the
- * defaults the visual builder backend produces (per service type) — students
- * usually leave these alone.
+ * Rule-based services compile to CQL on save, so the same button works for
+ * them once the draft is saved.
  *
  * The CDS Hooks prefetch is what an EHR pre-fetches and includes in the
  * /cds-services/{id} request. It mirrors what the CQL `dataRequirement[]`

@@ -32,7 +32,7 @@ export { default as ExternalServiceDialog } from './components/ExternalServiceDi
 export { default as DiscoveryImportDialog } from './components/DiscoveryImportDialog';
 
 // Visual Builder Components
-export { default as ConditionBuilder } from './components/builders/ConditionBuilder';
+export { default as RuleBuilder } from './components/builders/RuleBuilder';
 export { default as CardDesigner } from './components/builders/CardDesigner';
 export { default as SuggestionActionBuilder } from './components/builders/SuggestionActionBuilder';
 

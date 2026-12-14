@@ -36,10 +36,13 @@ class ServiceType(str, Enum):
     Note: This enum is for documentation only. The actual database field
     is VARCHAR(100) and accepts any string value for flexibility.
 
-    `cql-based` services are authored as CQL text + ValueSet references and
-    executed via HAPI's PlanDefinition/$apply (see api.cds_hooks.cql_bridge);
-    all other types use the JSON condition tree interpreted by
-    api.cds_studio.visual_service_provider.VisualServiceProvider.
+    `cql-based` services are authored as CQL text + ValueSet references;
+    `rule-based` services are rule documents compiled to CQL on save. Both
+    execute via HAPI's PlanDefinition/$apply (see api.cds_hooks.cql_bridge).
+    The other ids are the retired visual condition tree (rule engine phase
+    3b): a row that still carries one is read as `rule-based` and its tree
+    is converted with `rule_legacy.from_condition_tree` on the next save or
+    at start-up (`seed_reconcile.migrate_legacy_condition_trees`).
     """
     CONDITION_BASED = "condition-based"
     MEDICATION_BASED = "medication-based"
@@ -59,8 +62,14 @@ class ServiceType(str, Enum):
 # Service types whose logic is *authored* as CQL text (the CQL editor).
 CQL_SERVICE_TYPES: frozenset[str] = frozenset({ServiceType.CQL_BASED.value})
 # Service types that *execute* through the CQL bridge ($apply): authored CQL
-# and compiled rule documents. Everything else runs VisualServiceProvider.
+# and compiled rule documents. Nothing else can run any more.
 CQL_EXECUTED_SERVICE_TYPES: frozenset[str] = frozenset({ServiceType.CQL_BASED.value, ServiceType.RULE_BASED.value})
+
+
+def normalize_service_type(service_type: Optional[str]) -> str:
+    """The type a row is authored as today: `cql-based`, or `rule-based` for
+    everything else (the retired visual ids map onto the Rule Builder)."""
+    return ServiceType.CQL_BASED.value if service_type == ServiceType.CQL_BASED.value else ServiceType.RULE_BASED.value
 
 
 def is_cql_service_type(service_type: Optional[str]) -> bool:
@@ -483,42 +492,3 @@ def generate_service_id(name: str) -> str:
     service_id = re.sub(r'-+', '-', service_id).strip('-')
     return service_id
 
-
-def validate_condition_structure(conditions: List[Dict[str, Any]]) -> tuple[bool, List[str]]:
-    """
-    Validate condition structure for completeness
-
-    Returns: (is_valid, error_messages)
-    """
-    errors = []
-
-    if not conditions or len(conditions) == 0:
-        errors.append("At least one condition group is required")
-        return False, errors
-
-    # Check root group
-    root = conditions[0]
-    if root.get("type") != "group":
-        errors.append("Root must be a condition group")
-
-    # Validate nested structure (recursive validation would go here)
-    def validate_group(group, path="root"):
-        if not group.get("operator"):
-            errors.append(f"{path}: Missing logical operator")
-
-        for idx, condition in enumerate(group.get("conditions", [])):
-            condition_path = f"{path}.{idx}"
-
-            if condition.get("type") == "group":
-                validate_group(condition, condition_path)
-            elif condition.get("type") == "condition":
-                if not condition.get("dataSource"):
-                    errors.append(f"{condition_path}: Missing data source")
-                if not condition.get("operator"):
-                    errors.append(f"{condition_path}: Missing operator")
-            else:
-                errors.append(f"{condition_path}: Unknown condition type")
-
-    validate_group(root)
-
-    return len(errors) == 0, errors

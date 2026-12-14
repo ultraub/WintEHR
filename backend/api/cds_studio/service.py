@@ -693,7 +693,7 @@ class CDSStudioService:
         elif origin == "visual-builder":
             if (extensions or {}).get("library"):
                 return "CQLBackedServiceProvider (HAPI PlanDefinition/$apply)"
-            return "VisualServiceProvider (condition tree interpreted against HAPI)"
+            return "Not runnable (retired condition tree; re-save as a rule in CDS Studio)"
         return "Unknown"
 
     def _get_execution_details(self, origin: str, extensions: Dict[str, Any]) -> str:

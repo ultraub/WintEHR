@@ -1,6 +1,6 @@
 # CDS Studio — module reference
 
-The CDS authoring surface: a visual builder (condition tree **or** CQL text),
+The CDS authoring surface: a visual builder (the Rule Builder **or** CQL text),
 a student-authored ValueSet composer, and the artifact pipeline that turns a
 saved service config into a deployed FHIR `PlanDefinition` HAPI can `$apply`.
 
@@ -39,14 +39,14 @@ stem but are **different routers**; `visual_builder_router.py` lives under a
 
 A visual service is one DB row in `cds_visual_builder.service_configs`
 (`VisualServiceConfig`, `visual_service_config.py`). The `service_type` column
-(`VARCHAR`, not an enum despite `ServiceType` existing) forks three authoring
-paths. Two predicates in `visual_service_config.py` decide everything:
-`runs_on_cql()` (executes through the bridge: `cql-based`, `rule-based`) and
-`is_cql_service_type()` (authored as CQL text: `cql-based` only).
+(`VARCHAR`, not an enum despite `ServiceType` existing) forks two authoring
+paths with one engine. Three helpers in `visual_service_config.py` decide
+everything: `runs_on_cql()` (executes through the bridge: `cql-based`,
+`rule-based`), `is_cql_service_type()` (authored as CQL text: `cql-based`
+only) and `normalize_service_type()` (anything else is read as `rule-based`).
 
 | Path | `service_type` | Logic stored in | Materializes to HAPI |
 |---|---|---|---|
-| **Visual condition tree** | anything except `cql-based` / `rule-based` | `conditions` JSON column | nothing at save — interpreted live by `VisualServiceProvider` |
 | **Rule document** (Rule Builder) | `rule-based` | `conditions` holds a `rule_version: 2` document (`rule_model.py`); `cql_source` is *derived* by `rule_compiler.py` on every create/update (`compile_rule_document`) | same as CQL below |
 | **CQL** | `cql-based` | `cql_source` TEXT column | `Library` + `PlanDefinition` on save (see below) |
 
@@ -56,28 +56,25 @@ and `POST /api/cds-visual-builder/rules/compile`). The card lives in
 `card_config` and is mirrored into the document at compile time, so a card
 edit recompiles. Golden CQL for the seeds: `tests/api/cds_studio/golden/`.
 
-For the visual path nothing is generated: `VisualServiceProvider`
-(`visual_service_provider.py`) interprets the `conditions` JSON tree directly
-against HAPI on every hook call. (A Python "reference implementation" used to
-be generated into a `generated_code` column; it was never executed and was
-removed with the Code Builder, which stored Python nothing could import.)
-
-Deploy of a visual service PUTs a discovery-only `PlanDefinition/vb-{service_id}`
-(`build_visual_plan_definition()`); the registry and the CDS Hooks discovery
-document are built from HAPI PlanDefinitions, so a row without one is invisible.
-`seed_reconcile.py` (started from `main.py`) runs three stages at start-up:
-1. `migrate_legacy_condition_trees`: every `condition-based` row whose tree
-   `rule_legacy.from_condition_tree` can express becomes `rule-based`
-   (document in `conditions`, CQL in `cql_source`); the rest stay on the
-   Python evaluator and are logged with the reason.
+**The visual condition tree is retired** (rule engine phase 3b). Its Python
+evaluator (`VisualServiceProvider`), its discovery-only `vb-*` PlanDefinitions
+and the ConditionBuilder UI are gone. A row that still carries a tree under a
+retired id (`condition-based`, `medication-based`, …) is read as `rule-based`:
+create/update convert the tree with `rule_from_conditions()` (400 naming what
+the converter cannot express), and `seed_reconcile.py` (started from
+`main.py`, one worker per deployment via a Postgres advisory lock) runs two
+stages at start-up:
+1. `migrate_legacy_condition_trees`: every convertible tree becomes a
+   `rule-based` row (document in `conditions`, CQL in `cql_source`); the
+   rest are set INACTIVE, their `vb-*` PlanDefinition is deleted so discovery
+   stops listing them, and the reason is logged. Test and deploy on such a
+   row answer with the same "retired tree" message until it is re-saved.
 2. `materialize_rule_services`: every ACTIVE `rule-based` row with no Library
-   (seeded or just migrated) gets its stable Library + PlanDefinition and its
-   old `vb-*` PlanDefinition deleted. The seeds in
-   `postgres-init/07_cds_visual_builder_seed.sql` are rule documents generated
-   from the wizard's starter templates
+   (seeded or just migrated) gets its stable Library + PlanDefinition. The
+   seeds in `postgres-init/07_cds_visual_builder_seed.sql` are rule documents
+   generated from the wizard's starter templates
    (`frontend/src/modules/cds-studio/components/builder/starterTemplates.js`;
    `tests/api/cds_studio/test_seed_sql_shape.py` pins the two together).
-3. the `vb-*` PlanDefinition for whatever still runs on the Python evaluator.
 
 ### Test step, explanation, cohort, deploy smoke test (rule engine phase 3)
 
@@ -190,8 +187,8 @@ left without its HAPI artifacts.
   models + `is_cql_service_type()`. The DB schema mapping notes are load-bearing.
 - `visual_builder_service.py` — `create` / `update` / `deploy` show the
   fork-by-`service_type` save flow end-to-end.
-- `visual_service_provider.py` — `VisualServiceProvider.execute()` — how a
-  condition-tree (non-CQL) service runs.
+- `rule_legacy.py` — `from_condition_tree()` — the retired tree's one remaining
+  use: converting old rows and old API payloads into rule documents.
 - `cds_hooks/CLAUDE.md` — the runtime/dispatch side and CQL-bridge cache *why*.
 
 ---

@@ -1,9 +1,11 @@
 """
-CQLBackedServiceProvider — runs `service_type='cql-based'` services through HAPI.
+CQLBackedServiceProvider — runs every visual-builder service (`cql-based`,
+`rule-based`) through HAPI.
 
-Sits next to the existing LocalServiceProvider / RemoteServiceProvider /
-VisualServiceProvider. The dispatch in cds_hooks_router.py picks this provider
-when a visual-builder service has `service_type='cql-based'`. The work itself
+Sits next to LocalServiceProvider / RemoteServiceProvider. The dispatch in
+cds_hooks/service.py picks this provider for a visual-builder service whose
+`service_type` `runs_on_cql()`; the Python condition-tree evaluator it used
+to sit beside was retired in rule engine phase 3b. The work itself
 is delegated to api.cds_hooks.cql_bridge.CQLBridge, which calls
 `PlanDefinition/$apply` on HAPI and translates the response to CDS Hooks Cards.
 """

@@ -1,7 +1,7 @@
 """Legacy condition tree → rule document.
 
 The Visual Builder's first vocabulary was nine scalar data sources over a
-group tree (`VisualServiceProvider` evaluates it in Python). Every one of
+group tree (a Python evaluator ran it until rule engine phase 3b). Every one of
 them is a special case of a rule document, so the compiler can show the
 CQL for a rule built today and the seeds can migrate without being
 re-authored. What does not map (string operators on a set, `in` on a set)

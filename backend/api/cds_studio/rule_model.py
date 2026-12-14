@@ -10,8 +10,8 @@ CQL Library that the existing bridge deploys and HAPI evaluates. Every block
 here has one CQL target (docs/design/CDS_RULE_ENGINE.md §4), so the compiler
 is a table and the semantics live in one engine.
 
-Legacy condition trees (`[{"type": "group", ...}]`, the shape
-`VisualServiceProvider` reads) convert through `rule_legacy.from_condition_tree`.
+Legacy condition trees (`[{"type": "group", ...}]`, the retired visual
+builder's shape) convert through `rule_legacy.from_condition_tree`.
 """
 from __future__ import annotations
 

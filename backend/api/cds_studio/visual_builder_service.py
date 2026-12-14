@@ -41,8 +41,8 @@ from .visual_service_config import (
     ServiceAnalytics,
     is_cql_service_type,
     is_rule_service_type,
+    normalize_service_type,
     runs_on_cql,
-    validate_condition_structure,
 )
 from .cql_artifact_builder import (
     APPLICABILITY_DEFINE,
@@ -201,6 +201,34 @@ def compile_rule_document(conditions: Any, card_config: Any, *, service_id: str,
     return rule_dict, compiled.cql
 
 
+def rule_from_conditions(conditions: Any) -> Dict[str, Any]:
+    """The rule document a request means: the document itself, or the retired
+    visual condition tree converted with `rule_legacy.from_condition_tree`.
+    Raises HTTPException(400) naming what the tree could not express."""
+    from .rule_legacy import from_condition_tree
+    from .rule_model import is_rule_document
+
+    if is_rule_document(conditions):
+        return conditions
+    tree = [c.dict() if hasattr(c, "dict") else c for c in (conditions or [])]
+    conversion = from_condition_tree(tree, {})
+    if conversion.rule is None:
+        raise HTTPException(
+            status_code=400,
+            detail="The visual condition tree is retired; this one cannot be expressed as a rule "
+                   f"({'; '.join(conversion.issues)}). Build it in the Rule Builder.",
+        )
+    rule = dict(conversion.rule)
+    rule.pop("card", None)
+    return rule
+
+
+_RETIRED_TREE_MESSAGE = (
+    "This service still holds the retired visual condition tree and cannot run; "
+    "open it in the Rule Builder and save it as a rule."
+)
+
+
 class _CQLDataReqRequest(BaseModel):
     cql: str = Field(..., description="Full CQL library text")
 
@@ -265,32 +293,6 @@ class _FHIRPreviewResponse(BaseModel):
     plan_definition: Dict[str, Any]
 
 
-def build_visual_plan_definition(service: VisualServiceConfig) -> Dict[str, Any]:
-    """The discovery-only PlanDefinition for a visual (condition-tree) service.
-
-    PUT to the stable id `vb-{service_id}` so each deploy replaces in place
-    rather than stacking one PlanDefinition per deploy (which once made
-    services appear three times on a chart). FHIR ids accept
-    [A-Za-z0-9-.]{1,64}; the `vb-` prefix keeps these distinct from
-    PlanDefinitions registered through other paths. The runtime
-    VisualServiceProvider reads the DB row; nothing here is executed.
-    """
-    return {
-        "resourceType": "PlanDefinition",
-        "id": f"vb-{service.service_id}",
-        "status": "active",
-        "title": service.name,
-        "description": service.description,
-        "extension": [
-            {"url": "http://wintehr.local/fhir/StructureDefinition/service-origin", "valueString": "visual-builder"},
-            {"url": "http://wintehr.local/fhir/StructureDefinition/hook-type", "valueString": service.hook_type},
-            {"url": "http://wintehr.local/fhir/StructureDefinition/hook-service-id", "valueString": service.service_id},
-            {"url": "http://wintehr.local/fhir/StructureDefinition/visual-service-id", "valueInteger": service.id},
-            {"url": "http://wintehr.local/fhir/StructureDefinition/version", "valueString": str(service.version)},
-        ],
-    }
-
-
 class VisualBuilderService:
 
     """Visual CDS service CRUD, code generation, test/deploy, analytics."""
@@ -305,8 +307,9 @@ class VisualBuilderService:
     async def create_visual_service(self, *, config: VisualServiceConfigCreate, current_user: User):
         """Create a new visual CDS service configuration (moved verbatim from the router)."""
         try:
-            cql_mode = runs_on_cql(config.service_type)
-            rule_mode = is_rule_service_type(config.service_type)
+            service_type = normalize_service_type(config.service_type)
+            cql_mode = runs_on_cql(service_type)
+            rule_mode = is_rule_service_type(service_type)
             conditions_as_dicts: Any = (
                 config.conditions if isinstance(config.conditions, dict)
                 else [c.dict() if hasattr(c, 'dict') else c for c in config.conditions]
@@ -314,9 +317,10 @@ class VisualBuilderService:
             cql_source = config.cql_source
 
             if rule_mode:
+                rule = rule_from_conditions(config.conditions)
                 conditions_as_dicts, cql_source = compile_rule_document(
-                    config.conditions, config.card_config, service_id=config.service_id, hook_type=config.hook_type,
-                    valueset_codes=await valueset_codes_for_rule(config.conditions, self.db),
+                    rule, config.card_config, service_id=config.service_id, hook_type=config.hook_type,
+                    valueset_codes=await valueset_codes_for_rule(rule, self.db),
                 )
                 await _validate_cql_valueset_urls(cql_source, self.db)
             elif cql_mode:
@@ -337,21 +341,12 @@ class VisualBuilderService:
                         ),
                     )
                 await _validate_cql_valueset_urls(config.cql_source, self.db)
-                # No condition-tree validation for CQL services.
-            else:
-                is_valid, errors = validate_condition_structure(conditions_as_dicts)
-                if not is_valid:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Invalid condition structure: {', '.join(errors)}"
-                    )
 
             visual_service = VisualServiceConfig(
-
                 service_id=config.service_id,
                 name=config.name,
                 description=config.description,
-                service_type=config.service_type,
+                service_type=service_type,
                 category=config.category,
                 hook_type=config.hook_type,
                 conditions=conditions_as_dicts,
@@ -561,19 +556,12 @@ class VisualBuilderService:
                 service.hook_type = update.hook_type
                 needs_cql_rematerialize = True  # PlanDefinition.action.trigger
 
-            if update.conditions is not None and is_rule_service_type(service.service_type):
-                service.conditions = update.conditions  # compiled below, once the card is known
+            if update.conditions is not None and not is_cql_service_type(service.service_type):
+                # A rule document, or the retired tree converted to one. A row
+                # the start-up migration could not convert becomes rule-based here.
+                service.conditions = rule_from_conditions(update.conditions)  # compiled below, once the card is known
+                service.service_type = normalize_service_type(service.service_type)
                 needs_cql_rematerialize = True
-            elif update.conditions is not None and not runs_on_cql(service.service_type):
-                # Visual path only — CQL services don't use the condition tree.
-                conditions_as_dicts = [c.dict() if hasattr(c, 'dict') else c for c in update.conditions]
-                is_valid, errors = validate_condition_structure(conditions_as_dicts)
-                if not is_valid:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Invalid condition structure: {', '.join(errors)}"
-                    )
-                service.conditions = conditions_as_dicts
 
             if update.card_config is not None:
                 service.card_config = update.card_config.dict() if hasattr(update.card_config, 'dict') else update.card_config
@@ -807,21 +795,7 @@ class VisualBuilderService:
                             "$apply returned no cards — Applicability evaluated false for this patient."
                         )
                 else:
-                    # Visual condition tree — existing path.
-                    from .visual_service_provider import VisualServiceProvider
-
-                    provider = VisualServiceProvider(self.db)
-                    response = await provider.execute(
-                        visual_config=service,
-                        request=cds_request,
-                        plan_definition={}  # Not needed for direct test execution
-                    )
-
-                    for card in response.cards:
-                        cards.append(card.dict() if hasattr(card, 'dict') else card)
-
-                    if not response.cards:
-                        warnings.append("No cards generated - conditions may not be met for this patient")
+                    errors.append(_RETIRED_TREE_MESSAGE)
 
             except Exception as e:
                 errors.append(f"Execution error: {str(e)}")
@@ -1061,22 +1035,7 @@ class VisualBuilderService:
                 # stable one; drop it so HAPI does not keep one per edit.
                 await self._delete_superseded_library(previous_library_url)
             else:
-                # Visual condition tree: a metadata-only PlanDefinition in HAPI
-                # for discovery. The runtime VisualServiceProvider interprets the
-                # JSON config directly, so this PlanDefinition is just a registry
-                # entry. The same builder runs at startup (seed_reconcile.py) for
-                # seeded services that never went through this method.
-                try:
-                    plan_definition = build_visual_plan_definition(service)
-                    upserted = await self.hapi.update("PlanDefinition", plan_definition["id"], plan_definition)
-                    logger.info(
-                        "Upserted PlanDefinition %s for visual service %s",
-                        upserted.get('id', plan_definition["id"]), service.service_id,
-                    )
-                except Exception as e:
-                    logger.error(f"Failed to upsert PlanDefinition: {e}")
-                    # Continue deployment even if HAPI FHIR creation fails
-
+                raise HTTPException(status_code=400, detail=_RETIRED_TREE_MESSAGE)
 
             # Update deployment status
             service.status = 'ACTIVE'
