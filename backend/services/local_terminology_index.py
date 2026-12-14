@@ -17,6 +17,7 @@ import asyncio
 import logging
 import re
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -47,19 +48,27 @@ class LocalTerminologyIndex:
     Same interface as `TerminologyService`: `search_catalog` and
     `search_multi` return `[{system, code, display}, ...]`.
 
-    Connection model: a single read-only SQLite connection held for the
-    lifetime of the process. SQLite reads in WAL mode are concurrent-safe;
-    the build script is the only writer and runs at deploy time, not at
-    request time, so there's no contention.
+    Connection model: one read-only SQLite connection per thread, opened
+    lazily and held for the lifetime of the process. `search_catalog` runs
+    on `asyncio.to_thread`, so `search_multi` runs its domains on different
+    worker threads at the same time. SQLite reads in WAL mode are
+    concurrent-safe across *connections*; a single Python connection object
+    is not safe to drive from two threads at once (rows from one cursor
+    land in the other's fetch, or the fetch comes back short: B28 in
+    docs/ARCHITECTURE_DEBT.md). The build script is the only writer and
+    runs at deploy time, so readers never contend with it.
     """
 
     def __init__(self, db_path: str):
         self._db_path = db_path
-        self._conn: Optional[sqlite3.Connection] = None
+        self._local = threading.local()
+        self._conns: List[sqlite3.Connection] = []
+        self._conns_lock = threading.Lock()
 
     def _connect(self) -> Optional[sqlite3.Connection]:
-        if self._conn is not None:
-            return self._conn
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn
         path = Path(self._db_path)
         if not path.exists():
             # Caller should have checked existence already, but be defensive
@@ -71,16 +80,25 @@ class LocalTerminologyIndex:
         # rebuild reopens fresh anyway.
         uri = f"file:{self._db_path}?mode=ro"
         try:
-            self._conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
+            # check_same_thread=False only so close() can close every
+            # thread's connection from the caller's thread.
+            conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
         except sqlite3.Error as exc:
             logger.error("Failed to open terminology index at %s: %s", self._db_path, exc)
             return None
-        return self._conn
+        self._local.conn = conn
+        with self._conns_lock:
+            self._conns.append(conn)
+        return conn
 
     def close(self) -> None:
-        if self._conn is not None:
-            self._conn.close()
-            self._conn = None
+        with self._conns_lock:
+            conns, self._conns = self._conns, []
+        for conn in conns:
+            conn.close()
+        # Threads that still hold a closed connection in their local get a
+        # fresh one on next use.
+        self._local = threading.local()
 
     async def search_catalog(
         self,
