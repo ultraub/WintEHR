@@ -187,11 +187,21 @@ def from_condition_tree(conditions: Any, card_config: Optional[Dict[str, Any]] =
     return Conversion({"rule_version": RULE_VERSION, "sets": sets, "named": named, "when": when, "card": card}, issues)
 
 
+_SEMANTIC_TAGS = {"disorder", "finding", "procedure", "situation", "event", "substance", "product"}
+
+
 def short_label(display: str, limit: int = 40) -> str:
     """'Hemoglobin A1c/Hemoglobin.total in Blood' → 'Hemoglobin A1c'; 'X (disorder)' → 'X'."""
-    text = re.sub(r"\s*\((disorder|finding|procedure|situation|event|substance|product)\)\s*$", "", display or "", flags=re.I)
-    text = text.split("/")[0] if "/" in text else text
-    text = re.sub(r'["\\]', "", text).strip()
+    text = (display or "").strip()
+    # SNOMED semantic tags: "Essential hypertension (disorder)" → "Essential hypertension".
+    # Plain string checks rather than a regex: the input is user-provided and
+    # a `\s*(...)\s*$` pattern backtracks polynomially on runs of spaces.
+    if text.endswith(")") and "(" in text:
+        head, _, tag = text[:-1].rpartition("(")
+        if tag.strip().lower() in _SEMANTIC_TAGS:
+            text = head.strip()
+    text = text.split("/", 1)[0] if "/" in text else text
+    text = text.replace('"', "").replace("\\", "").strip()
     if len(text) > limit:
         text = text[:limit].rsplit(" ", 1)[0].strip()
     return text or "Set"
