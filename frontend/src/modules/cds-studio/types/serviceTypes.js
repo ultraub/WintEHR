@@ -131,6 +131,23 @@ export const DATA_SOURCES = {
  * treats anything that isn't `cql-based` as visual.
  */
 export const SERVICE_TYPES = {
+  RULE_BASED: {
+    id: 'rule-based',
+    label: 'Rule builder',
+    description: 'Sets of clinical events, time windows and value tests; compiled to CQL and run by the FHIR server',
+    icon: '🧩',
+    hookTypes: ['patient-view', 'encounter-start', 'medication-prescribe', 'order-select', 'order-sign'],
+    defaultHook: 'patient-view',
+    // The rule document (rule_version 2) lives in `conditions`; the backend
+    // compiles it to CQL on every save (docs/design/CDS_RULE_ENGINE.md).
+    schema: { ruleDocument: true, recommendedDataSources: [] },
+    examples: [
+      'On an ACE inhibitor with no potassium result in six months',
+      'Three or more ED visits in the last year',
+      'Most recent HbA1c above 9% while on insulin'
+    ]
+  },
+
   CONDITION_BASED: {
     id: 'condition-based',
     label: 'Visual rule',

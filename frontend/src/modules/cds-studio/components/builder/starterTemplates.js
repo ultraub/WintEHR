@@ -28,7 +28,54 @@ const condition = (dataSource, operator, value, catalogSelection = null) => ({
   catalogSelection,
 });
 
+// Rule-document template (rule_version 2): the shape the Rule Builder edits.
+// lisinopril (RxNorm 29046) and potassium (LOINC 2823-3) are both in the
+// Synthea demo data, so the rule fires for real patients.
+const ACE_INHIBITOR_POTASSIUM_RULE = {
+  rule_version: 2,
+  sets: {
+    'ACE inhibitor orders': {
+      kind: 'MedicationRequest',
+      codes: { codes: [{ system: 'http://www.nlm.nih.gov/research/umls/rxnorm', code: '29046', display: 'lisinopril' }] },
+      status: ['active'],
+      window: null
+    },
+    'Potassium results': {
+      kind: 'Observation',
+      codes: { codes: [{ system: 'http://loinc.org', code: '2823-3', display: 'Potassium [Moles/volume] in Serum or Plasma' }] },
+      status: ['final', 'amended', 'corrected'],
+      window: { last: 6, unit: 'months' }
+    }
+  },
+  named: { 'Latest potassium': { select: 'latest', of: 'Potassium results' } },
+  when: { all: [{ exists: 'ACE inhibitor orders' }, { not: { exists: 'Potassium results' } }] }
+};
+
 export const STARTER_TEMPLATES = [
+  {
+    id: 'ace-inhibitor-potassium',
+    label: 'ACE inhibitor without a recent potassium',
+    blurb: 'On an ACE inhibitor and no potassium result in six months. Built with the Rule builder.',
+    config: {
+      service_id: 'ace-inhibitor-potassium-check',
+      name: 'Potassium monitoring on ACE inhibitors',
+      description: 'Patients on an ACE inhibitor with no potassium result in the last six months.',
+      service_type: 'rule-based',
+      category: 'medication-safety',
+      hook_type: 'patient-view',
+      conditions: ACE_INHIBITOR_POTASSIUM_RULE,
+      card: {
+        summary: 'Potassium not checked in six months on an ACE inhibitor',
+        detail: 'ACE inhibitors raise potassium. Check a basic metabolic panel; the most recent result was {Latest potassium.value} {Latest potassium.unit} on {Latest potassium.date}.',
+        indicator: 'warning',
+        source: { label: 'KDIGO / drug monitoring' },
+        suggestions: [],
+        links: []
+      },
+      display_config: { presentationMode: 'popup' },
+      prefetch: {}
+    }
+  },
   {
     id: 'diabetes-screening-reminder',
     label: 'Diabetes screening overdue',

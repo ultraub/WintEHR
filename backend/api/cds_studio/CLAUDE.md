@@ -39,13 +39,22 @@ stem but are **different routers**; `visual_builder_router.py` lives under a
 
 A visual service is one DB row in `cds_visual_builder.service_configs`
 (`VisualServiceConfig`, `visual_service_config.py`). The `service_type` column
-(`VARCHAR`, not an enum despite `ServiceType` existing) forks two authoring
-paths — `is_cql_service_type()` is the single decider:
+(`VARCHAR`, not an enum despite `ServiceType` existing) forks three authoring
+paths. Two predicates in `visual_service_config.py` decide everything:
+`runs_on_cql()` (executes through the bridge: `cql-based`, `rule-based`) and
+`is_cql_service_type()` (authored as CQL text: `cql-based` only).
 
 | Path | `service_type` | Logic stored in | Materializes to HAPI |
 |---|---|---|---|
-| **Visual condition tree** | anything except `cql-based` | `conditions` JSON column | nothing at save — interpreted live by `VisualServiceProvider` |
+| **Visual condition tree** | anything except `cql-based` / `rule-based` | `conditions` JSON column | nothing at save — interpreted live by `VisualServiceProvider` |
+| **Rule document** (Rule Builder) | `rule-based` | `conditions` holds a `rule_version: 2` document (`rule_model.py`); `cql_source` is *derived* by `rule_compiler.py` on every create/update (`compile_rule_document`) | same as CQL below |
 | **CQL** | `cql-based` | `cql_source` TEXT column | `Library` + `PlanDefinition` on save (see below) |
+
+Rule documents: design and the compiler's rules in `docs/design/CDS_RULE_ENGINE.md`;
+legacy trees convert with `rule_legacy.from_condition_tree` (the Show CQL panel
+and `POST /api/cds-visual-builder/rules/compile`). The card lives in
+`card_config` and is mirrored into the document at compile time, so a card
+edit recompiles. Golden CQL for the seeds: `tests/api/cds_studio/golden/`.
 
 For the visual path nothing is generated: `VisualServiceProvider`
 (`visual_service_provider.py`) interprets the `conditions` JSON tree directly

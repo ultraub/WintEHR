@@ -66,9 +66,22 @@ def test_seed_conditions_use_the_provider_vocabulary():
                 assert cond["catalogSelection"] and cond["catalogSelection"].get("code"), (service_id, cond)
 
 
-def test_seed_and_starter_templates_name_the_same_services():
+def _rule_template_ids():
+    """Templates whose config is a rule document (service_type 'rule-based')."""
+    js = TEMPLATES.read_text()
+    return re.findall(r"service_id: '([a-z0-9-]+)',\n\s+name: '[^']+',\n\s+description: '[^']+',\n\s+service_type: 'rule-based'", js)
+
+
+def test_every_seed_has_a_starter_template():
+    """Seeds are the visual (condition-tree) services the demo ships with;
+    each is also offered as a template. Rule-document templates have no
+    seed yet: seeding them needs the Library materialised at startup, which
+    is phase 3 of docs/design/CDS_RULE_ENGINE.md."""
     services, _ = _seed_services()
-    assert sorted(services) == sorted(_template_ids())
+    templates = set(_template_ids())
+    rule_templates = set(_rule_template_ids())
+    assert set(services) <= templates
+    assert templates - set(services) == rule_templates, templates - set(services)
 
 
 def _leaves(nodes):

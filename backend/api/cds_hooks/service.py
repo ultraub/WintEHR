@@ -742,19 +742,19 @@ class CDSHooksService:
 
                 elif service_origin == "visual-builder":
                     # Visual-builder services come in two flavors:
-                    #   - service_type='cql-based'   → CQLBackedServiceProvider ($apply)
+                    #   - cql-based and rule-based → CQLBackedServiceProvider ($apply)
                     #   - everything else (condition-based, …) → VisualServiceProvider
                     # The discriminator is on the VisualServiceConfig row, not the
                     # PlanDefinition extensions, so we always load it first.
-                    from api.cds_studio.visual_service_config import is_cql_service_type
+                    from api.cds_studio.visual_service_config import runs_on_cql
 
                     visual_config = await load_visual_config(self.db, service_id, plan_definition)
                     if not visual_config:
                         logger.error(f"Visual service configuration not found: {service_id}")
                         raise HTTPException(status_code=500, detail="Visual service not configured")
 
-                    if is_cql_service_type(visual_config.service_type):
-                        # CQL-based: hand off to the bridge.
+                    if runs_on_cql(visual_config.service_type):
+                        # CQL-executed: hand off to the bridge.
                         from .providers import CQLBackedServiceProvider
                         provider = CQLBackedServiceProvider(self.db)
                         response = await provider.execute(

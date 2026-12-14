@@ -244,7 +244,7 @@ the answer is caching compiled ELM per Library, not a second engine.
 |---|---|---|
 | 0 spike | done 2026-12-13 | §8 |
 | 1 model + compiler + Show CQL | in review | `backend/api/cds_studio/rule_model.py`, `rule_legacy.py`, `rule_compiler.py`; `POST /api/cds-visual-builder/rules/compile`; `RuleCQLPreview.jsx`; golden tests in `backend/tests/api/cds_studio/golden/` |
-| 2 builder on the rule model | not started | |
+| 2 builder on the rule model | in review | `rule-based` service type (`runs_on_cql`), `compile_rule_document` on create/update, `RuleBuilder.jsx` + `ruleModel.js`, wizard default type, ACE-inhibitor/potassium template |
 | 3 explain, Test step, retire Python evaluator | not started | |
 
 ## 8. Phase 0 spike results (2026-12-13, wintehrdev)
