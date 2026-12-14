@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { STARTER_TEMPLATES } from '../starterTemplates';
 import { CDS_HOOK_TYPE_VALUES, isHookFiredByUi } from '../../../../../constants/cdsHookTypes';
-import { SERVICE_TYPES } from '../../../types/serviceTypes';
+import { SERVICE_TYPES, DATA_SOURCES, getRecommendedDataSources } from '../../../types/serviceTypes';
 
 const walk = (node) => (node.type === 'group' ? node.conditions.flatMap(walk) : [node]);
 
@@ -34,6 +34,23 @@ describe('starter templates', () => {
         }
       }
     }
+  });
+
+  it('only use data sources the builder offers for their service type', () => {
+    // A condition whose source is not in the recommended list renders blank
+    // Data Source / Operator selects, so the template cannot be edited.
+    const walk = (node) => (node.type === 'group' ? node.conditions.flatMap(walk) : [node]);
+    for (const tpl of STARTER_TEMPLATES) {
+      const offered = getRecommendedDataSources(tpl.config.service_type).map((ds) => ds.id);
+      for (const leaf of tpl.config.conditions.flatMap(walk)) {
+        expect(offered, `${tpl.id}: ${leaf.dataSource}`).toContain(leaf.dataSource);
+      }
+    }
+  });
+
+  it('the condition-based type offers every data source the provider evaluates', () => {
+    const offered = getRecommendedDataSources('condition-based').map((ds) => ds.id).sort();
+    expect(offered).toEqual(Object.values(DATA_SOURCES).map((ds) => ds.id).sort());
   });
 
   it('have unique ids', () => {

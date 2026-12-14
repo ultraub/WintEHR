@@ -52,6 +52,7 @@ import {
 import ConditionBuilder from '../builders/ConditionBuilder';
 import CardDesigner from '../builders/CardDesigner';
 import CQLEditor from '../builders/CQLEditor';
+import RuleCQLPreview from '../builders/RuleCQLPreview';
 import PrefetchEditor from '../builders/PrefetchEditor';
 import CardPreviewPanel from '../preview/CardPreviewPanel';
 import ServiceTester from '../testing/ServiceTester';
@@ -170,6 +171,13 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
   };
 
   const isCQLService = serviceConfig.service_type === CQL_SERVICE_TYPE;
+
+  // "Open in CQL editor" on the Show CQL panel: the compiled text becomes the
+  // service's source and the service switches to cql-based. One-way: the
+  // visual blocks are not regenerated from edited CQL (design §5).
+  const ejectToCQL = (cql) => {
+    setServiceConfig((prev) => ({ ...prev, service_type: CQL_SERVICE_TYPE, cql_source: cql }));
+  };
 
   // When CQL defines CardSummary / CardDetail, surface them as overrides
   // so CardDesigner shows a read-only treatment instead of an editable
@@ -739,6 +747,14 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
           serviceType={serviceConfig.service_type}
           conditions={serviceConfig.conditions}
           onChange={(conditions) => setServiceConfig({ ...serviceConfig, conditions })}
+        />
+
+        <RuleCQLPreview
+          conditions={serviceConfig.conditions}
+          cardConfig={serviceConfig.card}
+          serviceId={serviceConfig.service_id}
+          hookType={serviceConfig.hook_type}
+          onEject={ejectToCQL}
         />
       </Box>
     );

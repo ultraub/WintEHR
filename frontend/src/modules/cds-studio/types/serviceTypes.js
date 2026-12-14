@@ -147,13 +147,21 @@ export const SERVICE_TYPES = {
           conditions: []
         }
       ],
+      // Every data source the provider evaluates. The builder offers only
+      // this list, and a condition whose source is missing from it renders
+      // blank Data Source / Operator selects (seen on the diabetes template's
+      // screening.gap row before HAS_ALLERGY, VITAL_SIGN and
+      // NO_RECENT_SCREENING were added).
       recommendedDataSources: [
         'PATIENT_AGE',
         'PATIENT_GENDER',
         'HAS_CONDITION',
+        'HAS_ALLERGY',
         'TAKES_MEDICATION',
         'LAB_VALUE',
-        'LAST_VISIT_DATE'
+        'VITAL_SIGN',
+        'LAST_VISIT_DATE',
+        'NO_RECENT_SCREENING'
       ]
     },
 
