@@ -741,11 +741,12 @@ class CDSHooksService:
                     cards = response.cards
 
                 elif service_origin == "visual-builder":
-                    # Visual-builder services come in two flavors:
-                    #   - cql-based and rule-based → CQLBackedServiceProvider ($apply)
-                    #   - everything else (condition-based, …) → VisualServiceProvider
-                    # The discriminator is on the VisualServiceConfig row, not the
-                    # PlanDefinition extensions, so we always load it first.
+                    # Visual-builder services (cql-based, rule-based) run through
+                    # CQLBackedServiceProvider ($apply). The discriminator is on
+                    # the VisualServiceConfig row, not the PlanDefinition
+                    # extensions, so we always load it first. The Python
+                    # condition-tree evaluator was retired (rule engine phase 3b);
+                    # a row the start-up migration could not convert cannot run.
                     from api.cds_studio.visual_service_config import runs_on_cql
 
                     visual_config = await load_visual_config(self.db, service_id, plan_definition)
@@ -768,14 +769,12 @@ class CDSHooksService:
                         )
                         cards = response.cards
                     else:
-                        from api.cds_studio.visual_service_provider import VisualServiceProvider
-                        provider = VisualServiceProvider(self.db)
-                        response = await provider.execute(
-                            visual_config,
-                            request,
-                            plan_definition
+                        logger.error("Visual service %s holds the retired condition tree and cannot run", service_id)
+                        raise HTTPException(
+                            status_code=500,
+                            detail=f"Visual service '{service_id}' holds the retired condition tree; "
+                                   "open it in CDS Studio and save it as a rule",
                         )
-                        cards = response.cards
 
                 else:
                     # For built-in services found in HAPI but not in registry (legacy)

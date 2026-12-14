@@ -49,7 +49,6 @@ import {
   CheckCircle as DeployIcon
 } from '@mui/icons-material';
 
-import ConditionBuilder from '../builders/ConditionBuilder';
 import CardDesigner from '../builders/CardDesigner';
 import CQLEditor from '../builders/CQLEditor';
 import RuleCQLPreview from '../builders/RuleCQLPreview';
@@ -74,14 +73,17 @@ import {
 
 const CQL_SERVICE_TYPE = 'cql-based';
 const RULE_SERVICE_TYPE = 'rule-based';
-const emptyTree = () => [{ type: 'group', operator: 'AND', conditions: [] }];
+// Two ways to author, one engine. The visual condition tree and its ids were
+// retired in rule engine phase 3b; a row that still carries one opens in the
+// Rule Builder with its tree converted (docs/design/CDS_RULE_ENGINE.md).
+const normalizeServiceType = (t) => (t === CQL_SERVICE_TYPE ? CQL_SERVICE_TYPE : RULE_SERVICE_TYPE);
 
 // The CQL editor reports every keystroke; wait this long before listing the
 // ValueSet catalog to resolve the `valueset` declarations (valueSetReferences.js).
 const VALUESET_RESOLVE_DEBOUNCE_MS = 300;
 
-// Step 1 label varies by service type — `renderConditionBuilder` renders
-// either ConditionBuilder (visual) or CQLEditor (CQL). The step list itself
+// Step 1 varies by service type — `renderConditionBuilder` renders either
+// the RuleBuilder (rule-based) or CQLEditor (cql-based). The step list itself
 // uses a single neutral label so the stepper looks the same for both paths.
 const steps = [
   'Service Configuration',
@@ -113,8 +115,7 @@ const buildEmptyServiceConfig = (createdBy) => ({
   service_type: RULE_SERVICE_TYPE,
   category: 'preventive-care',
   hook_type: 'patient-view',
-  // Rule document for rule-based services; a `[group]` tree for the legacy
-  // visual type. `changeServiceType` swaps the shape when the type changes.
+  // Rule document for rule-based services; empty for cql-based.
   conditions: emptyRule(),
   // CQL services store their logic here instead of in `conditions`. The
   // backend dispatcher reads `service_type` to decide which path runs.
@@ -173,14 +174,12 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
   const isCQLService = serviceConfig.service_type === CQL_SERVICE_TYPE;
   const isRuleService = serviceConfig.service_type === RULE_SERVICE_TYPE;
 
-  // The logic field's shape follows the type: rule document for rule-based,
-  // `[group]` tree for the legacy visual type. Switching keeps whatever
-  // already fits and starts the other shape empty.
+  // Switching to the Rule Builder keeps a rule document that is already
+  // there and starts an empty one otherwise; CQL keeps its own source.
   const changeServiceType = (service_type) => {
     setServiceConfig((prev) => {
       let { conditions } = prev;
       if (service_type === RULE_SERVICE_TYPE && !isRuleDocument(conditions)) conditions = emptyRule();
-      if (service_type !== RULE_SERVICE_TYPE && service_type !== CQL_SERVICE_TYPE && isRuleDocument(conditions)) conditions = emptyTree();
       return { ...prev, service_type, conditions };
     });
   };
@@ -279,14 +278,36 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
         );
         if (cancelled) return;
         const svc = data.service || {};
+        const service_type = normalizeServiceType(svc.service_type);
+        // A row that still carries the retired condition tree: convert it
+        // through the compiler's legacy path so the Rule Builder can edit
+        // it; what the converter cannot express is reported, not guessed.
+        let conditions = isRuleDocument(svc.conditions) ? svc.conditions : emptyRule();
+        if (service_type === RULE_SERVICE_TYPE && Array.isArray(svc.conditions) && svc.conditions.length > 0) {
+          try {
+            const converted = await cdsStudioApi.compileRule({
+              serviceId: svc.service_id, hookType: svc.hook_type, conditions: svc.conditions, cardConfig: svc.card_config,
+            });
+            if (cancelled) return;
+            if (converted.rule) {
+              const { card: _card, ...rule } = converted.rule;
+              conditions = rule;
+            } else {
+              setError(`This service used the retired visual condition tree and it could not be converted (${(converted.issues || []).join('; ')}). Rebuild it in the Rule Builder and save.`);
+            }
+          } catch (convErr) {
+            if (cancelled) return;
+            setError(`This service used the retired visual condition tree; it could not be converted (${convErr.message}). Rebuild it in the Rule Builder and save.`);
+          }
+        }
         setServiceConfig({
           service_id: svc.service_id || existingService.service_id,
           name: svc.name || '',
           description: svc.description || '',
-          service_type: svc.service_type || 'condition-based',
+          service_type,
           category: svc.category || 'preventive-care',
           hook_type: svc.hook_type || 'patient-view',
-          conditions: svc.conditions && (isRuleDocument(svc.conditions) || svc.conditions.length) ? svc.conditions : (svc.service_type === RULE_SERVICE_TYPE ? emptyRule() : emptyTree()),
+          conditions,
           cql_source: svc.cql_source || '',
           card: svc.card_config || {
             summary: '',
@@ -399,11 +420,9 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
               error: 'Your CQL must define Applicability — a Boolean expression that decides when the card fires.',
             };
           }
-        } else if (isRuleService) {
+        } else {
           const problems = validateRule(serviceConfig.conditions);
           if (problems.length > 0) return { valid: false, error: problems[0] };
-        } else if (!Array.isArray(serviceConfig.conditions) || serviceConfig.conditions.length === 0) {
-          return { valid: false, error: 'At least one condition is required' };
         }
         break;
 
@@ -750,47 +769,20 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
       );
     }
 
-    if (isRuleService) {
-      return (
-        <Box>
-          <Typography variant="h6" gutterBottom>
-            Build the rule
-          </Typography>
-          <Typography variant="body2" color="text.secondary" paragraph>
-            Name the clinical events the rule looks at, pick the values it needs, and say when it fires.
-            The rule compiles to CQL (shown below) and the FHIR server evaluates it when the hook fires.
-          </Typography>
-          <RuleBuilder
-            rule={serviceConfig.conditions}
-            hookType={serviceConfig.hook_type}
-            onChange={(conditions) => setServiceConfig((prev) => ({ ...prev, conditions }))}
-          />
-          <RuleCQLPreview
-            conditions={serviceConfig.conditions}
-            cardConfig={serviceConfig.card}
-            serviceId={serviceConfig.service_id}
-            hookType={serviceConfig.hook_type}
-            onEject={ejectToCQL}
-          />
-        </Box>
-      );
-    }
-
     return (
       <Box>
         <Typography variant="h6" gutterBottom>
-          Build Conditions
+          Build the rule
         </Typography>
         <Typography variant="body2" color="text.secondary" paragraph>
-          Define when this CDS service should trigger
+          Name the clinical events the rule looks at, pick the values it needs, and say when it fires.
+          The rule compiles to CQL (shown below) and the FHIR server evaluates it when the hook fires.
         </Typography>
-
-        <ConditionBuilder
-          serviceType={serviceConfig.service_type}
-          conditions={serviceConfig.conditions}
-          onChange={(conditions) => setServiceConfig({ ...serviceConfig, conditions })}
+        <RuleBuilder
+          rule={serviceConfig.conditions}
+          hookType={serviceConfig.hook_type}
+          onChange={(conditions) => setServiceConfig((prev) => ({ ...prev, conditions }))}
         />
-
         <RuleCQLPreview
           conditions={serviceConfig.conditions}
           cardConfig={serviceConfig.card}
@@ -913,9 +905,7 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
             <Typography variant="body2">
               {isCQLService
                 ? `CQL (${(serviceConfig.cql_source || '').split('\n').length} lines)`
-                : isRuleService
-                  ? `Rule: ${Object.keys(serviceConfig.conditions.sets || {}).length} set(s), ${Object.keys(serviceConfig.conditions.named || {}).length} named value(s)`
-                  : `${serviceConfig.conditions.length} condition(s)`}
+                : `Rule: ${Object.keys(serviceConfig.conditions.sets || {}).length} set(s), ${Object.keys(serviceConfig.conditions.named || {}).length} named value(s)`}
             </Typography>
           </Grid>
           <Grid item xs={12} sm={4}>

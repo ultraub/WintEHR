@@ -132,14 +132,16 @@ async def test_seed_reconcile_migrates_a_condition_tree_row_to_a_rule_document()
         {"type": "condition", "dataSource": "medications", "operator": "exists", "value": None, "catalogSelection": None}]}]
     row = MagicMock(service_type="condition-based", service_id="elderly", hook_type="patient-view", conditions=tree, card_config={"summary": "Review", "indicator": "info"},
                     library_canonical_url="http://h/Library/x", plan_definition_canonical_url="http://h/PlanDefinition/vb-elderly")
-    bad = MagicMock(service_type="condition-based", service_id="legacy", conditions=[{"field": "x"}], card_config={})
+    bad = MagicMock(service_type="condition-based", service_id="legacy", conditions=[{"field": "x"}], card_config={}, status="ACTIVE")
     result = MagicMock(); result.scalars.return_value.all.return_value = [row, bad]; result.all.return_value = []
     db = AsyncMock(); db.execute = AsyncMock(return_value=result)
-    assert await migrate_legacy_condition_trees(db) == ["elderly"]
+    hapi = AsyncMock()
+    assert await migrate_legacy_condition_trees(db, hapi) == ["elderly"]
     assert row.service_type == "rule-based" and row.conditions["rule_version"] == 2
     assert 'define "Check 1": AgeInYears() >= 65' in row.cql_source
     assert row.library_canonical_url is None and row.plan_definition_canonical_url is None
-    assert bad.service_type == "condition-based"
+    assert bad.service_type == "condition-based" and bad.status == "INACTIVE"
+    hapi.delete.assert_awaited_once_with("PlanDefinition", "vb-legacy")
     db.commit.assert_awaited()
 
 
@@ -296,3 +298,58 @@ async def test_seed_reconcile_runs_in_one_worker_only():
         await seed_reconcile._run_with_retries(lambda: _Session(True), AsyncMock())
         rec.assert_awaited_once()
     assert any("pg_try_advisory_lock" in c for c in calls) and any("pg_advisory_unlock" in c for c in calls)
+
+
+# ---- the retired visual tree (phase 3b) ---------------------------------------
+
+LEGACY_TREE = [{"type": "group", "operator": "AND", "conditions": [
+    {"type": "condition", "dataSource": "patient.age", "operator": ">=", "value": 65, "catalogSelection": None},
+    {"type": "condition", "dataSource": "medications", "operator": "exists", "value": None, "catalogSelection": None}]}]
+
+
+def _create_request(service_type, conditions):
+    from api.cds_studio.visual_service_config import VisualServiceConfigCreate
+    return VisualServiceConfigCreate(service_id="legacy-api", name="Legacy", service_type=service_type, hook_type="patient-view",
+                                     conditions=conditions, card=CARD, display_config={"presentationMode": "popup"}, created_by="t")
+
+
+@pytest.mark.asyncio
+async def test_create_with_a_legacy_tree_stores_a_rule_based_row():
+    svc = _svc_with(None)
+    svc.db.add = MagicMock(); svc.db.refresh = AsyncMock()
+    with patch("api.cds_studio.visual_builder_service.materialize_cql_service", AsyncMock(return_value=ARTIFACTS)):
+        await svc.create_visual_service(config=_create_request("condition-based", LEGACY_TREE), current_user=MagicMock(id="u"))
+    row = svc.db.add.call_args.args[0]
+    assert row.service_type == "rule-based" and row.conditions["rule_version"] == 2
+    assert 'define "Check 1": AgeInYears() >= 65' in row.cql_source and 'define "Check 2": exists' in row.cql_source
+
+
+@pytest.mark.asyncio
+async def test_create_with_a_tree_no_rule_can_express_is_a_400_naming_the_reason():
+    tree = [{"type": "group", "operator": "AND", "conditions": [
+        {"type": "condition", "dataSource": "nonsense", "operator": "exists", "value": None, "catalogSelection": None}]}]
+    with pytest.raises(HTTPException) as exc:
+        await _svc_with(None).create_visual_service(config=_create_request("medication-based", tree), current_user=MagicMock(id="u"))
+    assert exc.value.status_code == 400 and "retired" in exc.value.detail and "Rule Builder" in exc.value.detail
+
+
+@pytest.mark.asyncio
+async def test_a_row_the_migration_could_not_convert_cannot_test_or_deploy_until_resaved():
+    from api.cds_studio.visual_service_config import ServiceDeploymentRequest, ServiceTestRequest
+    row = _row(service_type="condition-based", conditions=[{"field": "x"}], cql_source=None, library_canonical_url=None)
+    svc = _svc_with(row)
+    out = await svc.test_visual_service(service_id="k-check", test_request=ServiceTestRequest(patient_id="p1"), current_user=MagicMock(id="u"))
+    assert out.executed is False and "retired" in out.errors[0]
+    with pytest.raises(HTTPException) as exc:
+        await svc.deploy_visual_service(service_id="k-check", deployment=ServiceDeploymentRequest(deployed_by="t", notes=None), current_user=MagicMock())
+    assert exc.value.status_code == 400 and row.status == "DRAFT"
+
+
+@pytest.mark.asyncio
+async def test_updating_such_a_row_with_a_tree_or_a_rule_makes_it_rule_based():
+    from api.cds_studio.visual_service_config import VisualServiceConfigUpdate
+    row = _row(service_type="condition-based", conditions=[{"field": "x"}], cql_source=None, library_canonical_url=None)
+    svc = _svc_with(row)
+    with patch("api.cds_studio.visual_builder_service.materialize_cql_service", AsyncMock(return_value=ARTIFACTS)):
+        await svc.update_visual_service(service_id="k-check", update=VisualServiceConfigUpdate(conditions=LEGACY_TREE), current_user=MagicMock(id="u"))
+    assert row.service_type == "rule-based" and row.conditions["rule_version"] == 2 and "AgeInYears() >= 65" in row.cql_source

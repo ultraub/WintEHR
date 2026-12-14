@@ -26,7 +26,7 @@ extension:
 | (none, in-registry) | in-process `CDSService` | built-in Python |
 | `"external"` | `RemoteServiceProvider` | HTTP POST to a remote CDS service |
 | `"visual-builder"` + `service_type` in `cql-based`, `rule-based` | `CQLBackedServiceProvider` | CQL → HAPI `$apply` (see below) |
-| `"visual-builder"` + other `service_type` | `VisualServiceProvider` | visual condition tree |
+| `"visual-builder"` + other `service_type` | none — HTTP 500 "retired condition tree" | the Python evaluator was retired (rule engine 3b); start-up migrates such rows or sets them INACTIVE |
 | `"built-in"` (in HAPI, not registry) | `LocalServiceProvider` | legacy fallback |
 
 The CQL vs. visual fork is decided by `VisualServiceConfig.service_type`
@@ -93,7 +93,7 @@ The orchestrator response carries `cards`, `services_executed`,
 
 ## CQL Bridge — student-authored CDS via HAPI's `$apply`
 
-A second authoring path lives alongside the visual condition tree: students
+A second authoring path lives alongside the Rule Builder: students
 write Clinical Quality Language (CQL), the bridge generates a FHIR
 `Library` + `PlanDefinition`, and HAPI's Clinical Reasoning module evaluates
 them via the `PlanDefinition/$apply` operation. This requires
