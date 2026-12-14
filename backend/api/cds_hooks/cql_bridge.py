@@ -33,7 +33,7 @@ import re
 import time
 import uuid as _uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -128,6 +128,81 @@ class ApplyResult:
     warnings: List[ValidationIssue]
     raw_response: Dict[str, Any]
     elapsed_ms: float
+
+
+@dataclass
+class EvaluateResult:
+    """Outcome of evaluate(): every define of the Library for one patient."""
+    values: Dict[str, Any]
+    error: Optional[str]
+    raw_response: Dict[str, Any]
+    elapsed_ms: float
+
+
+_RESOURCE_DATE_PATHS = ("effectiveDateTime", "authoredOn", "onsetDateTime", "recordedDate", "performedDateTime", "occurrenceDateTime", "issued", "start")
+
+
+def summarize_resource(resource: Dict[str, Any]) -> Dict[str, Any]:
+    """The few fields of a retrieved resource an explanation shows: what it is, when, and its value."""
+    rtype = resource.get("resourceType")
+    concept = resource.get("code") or resource.get("medicationCodeableConcept") or resource.get("type", [None])[0] if isinstance(resource.get("type"), list) else resource.get("code") or resource.get("medicationCodeableConcept")
+    display = None
+    if isinstance(concept, dict):
+        display = concept.get("text") or next((c.get("display") or c.get("code") for c in concept.get("coding", []) if c), None)
+    date = next((resource[k] for k in _RESOURCE_DATE_PATHS if resource.get(k)), None)
+    if date is None and isinstance(resource.get("period"), dict):
+        date = resource["period"].get("start")
+    value = None
+    qty = resource.get("valueQuantity")
+    if isinstance(qty, dict):
+        value = f"{qty.get('value')} {qty.get('unit') or qty.get('code') or ''}".strip()
+    elif resource.get("valueString") is not None:
+        value = resource["valueString"]
+    elif isinstance(resource.get("valueCodeableConcept"), dict):
+        value = resource["valueCodeableConcept"].get("text")
+    return {"resourceType": rtype, "id": resource.get("id"), "display": display, "date": date, "value": value, "status": resource.get("status")}
+
+
+def _parameter_value(param: Dict[str, Any]) -> Any:
+    """One `Parameters.parameter` entry of $evaluate → a JSON-friendly value."""
+    for key, val in param.items():
+        if key.startswith("value"):
+            if key == "valueQuantity" and isinstance(val, dict):
+                return {"value": val.get("value"), "unit": val.get("unit") or val.get("code")}
+            return val
+    if "resource" in param:
+        return summarize_resource(param["resource"])
+    if "part" in param:
+        return [_parameter_value(p) for p in param["part"]]
+    return None
+
+
+def parse_evaluate_response(response: Dict[str, Any]) -> Tuple[Dict[str, Any], Optional[str]]:
+    """$evaluate returns a Parameters resource with one entry per define
+    (a list-valued define as one entry per element, or `part`s), and an
+    `evaluation error` entry whose resource is an OperationOutcome when the
+    engine threw. Returns ({define: value}, error_message)."""
+    values: Dict[str, Any] = {}
+    error: Optional[str] = None
+    seen: Dict[str, int] = {}
+    for param in response.get("parameter", []) or []:
+        name = param.get("name")
+        if not name:
+            continue
+        if name == "evaluation error":
+            outcome = param.get("resource") or {}
+            issues = outcome.get("issue") or []
+            error = "; ".join(i.get("diagnostics") or i.get("details", {}).get("text") or i.get("code", "error") for i in issues) or "evaluation error"
+            continue
+        value = _parameter_value(param)
+        if name in seen:
+            if seen[name] == 1:
+                values[name] = [values[name]]
+            values[name].append(value)
+        else:
+            values[name] = value
+        seen[name] = seen.get(name, 0) + 1
+    return values, error
 
 
 class CQLBridge:
@@ -602,6 +677,31 @@ class CQLBridge:
                 await client.delete(url)
         except Exception as exc:  # noqa: BLE001 — cleanup must not mask validation
             logger.warning("Could not delete scratch %s/%s: %s", resource_type, resource_id, exc)
+
+    async def evaluate(
+        self,
+        library_id: str,
+        subject_ref: str,
+        expressions: Optional[List[str]] = None,
+    ) -> EvaluateResult:
+        """POST `Library/{id}/$evaluate` for one patient and return every
+        define's value (or only `expressions`). An engine exception does not
+        fail the call: it comes back as `error`, which is the signal the
+        deploy smoke test and the Test step look for, since `$apply` turns the
+        same exception into "no cards"."""
+        params: Dict[str, Any] = {
+            "resourceType": "Parameters",
+            "parameter": [{"name": "subject", "valueString": subject_ref}],
+        }
+        for expr in expressions or []:
+            params["parameter"].append({"name": "expression", "valueString": expr})
+        start = time.monotonic()
+        response = await self._post_operation(f"/Library/{library_id}/$evaluate", params)
+        elapsed_ms = (time.monotonic() - start) * 1000.0
+        values, error = parse_evaluate_response(response)
+        logger.info("$evaluate library=%s subject=%s elapsed=%.0fms defines=%d error=%s",
+                    library_id, subject_ref, elapsed_ms, len(values), bool(error))
+        return EvaluateResult(values=values, error=error, raw_response=response, elapsed_ms=elapsed_ms)
 
     async def _post_operation(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
 

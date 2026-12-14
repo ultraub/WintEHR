@@ -45,20 +45,120 @@ def is_evaluable_condition_tree(conditions) -> bool:
     return all(ok(n) for n in conditions)
 
 
+async def migrate_legacy_condition_trees(db) -> List[str]:
+    """Turn `condition-based` rows (the pre-phase-3 visual tree) into
+    `rule-based` rows: the tree becomes a rule document and compiles to CQL,
+    so one engine runs everything (design doc §6, phase 3). A tree the
+    converter cannot express is left alone and logged with the reason; the
+    Python evaluator still runs it until someone rebuilds it in the Studio.
+    Returns the service ids migrated. Commits.
+    """
+    from .rule_legacy import from_condition_tree
+    from .visual_builder_service import compile_rule_document, valueset_codes_for_rule
+
+    rows = (await db.execute(
+        select(VisualServiceConfig).where(VisualServiceConfig.service_type == "condition-based")
+    )).scalars().all()
+    migrated: List[str] = []
+    for service in rows:
+        if not is_evaluable_condition_tree(service.conditions):
+            continue  # the legacy `{"field": ...}` rows; reconcile logs them
+        conversion = from_condition_tree(service.conditions, service.card_config or {})
+        if conversion.rule is None:
+            logger.warning("Visual service %s stays on the condition tree: %s", service.service_id, "; ".join(conversion.issues))
+            continue
+        rule = dict(conversion.rule)
+        rule.pop("card", None)
+        try:
+            service.conditions, service.cql_source = compile_rule_document(
+                rule, service.card_config or {}, service_id=service.service_id, hook_type=service.hook_type,
+                valueset_codes=await valueset_codes_for_rule(rule, db),
+            )
+        except Exception as exc:  # noqa: BLE001 — HTTPException(400) or anything else: keep the row runnable
+            logger.warning("Visual service %s stays on the condition tree: %s", service.service_id, getattr(exc, "detail", exc))
+            continue
+        service.service_type = "rule-based"
+        service.library_canonical_url = None
+        service.plan_definition_canonical_url = None
+        migrated.append(service.service_id)
+        logger.info("Migrated visual service %s to a rule document (%s)", service.service_id,
+                    "; ".join(conversion.issues) if conversion.issues else "clean")
+    if migrated:
+        await db.commit()
+    return migrated
+
+
+async def materialize_rule_services(db, hapi: HAPIFHIRClient) -> List[str]:
+    """Give every ACTIVE rule-based row that has no Library yet (seeded rows,
+    rows just migrated) its Library + PlanDefinition, at the stable deploy
+    version, and drop the `vb-*` PlanDefinition a migrated row used to have.
+    Returns the service ids materialised. Commits per row.
+    """
+    from .cql_artifact_builder import materialize_cql_service
+    from .visual_builder_service import compile_rule_document, valueset_codes_for_rule
+
+    rows = (await db.execute(
+        select(VisualServiceConfig).where(
+            VisualServiceConfig.status == "ACTIVE", VisualServiceConfig.service_type == "rule-based",
+        )
+    )).scalars().all()
+    done: List[str] = []
+    for service in rows:
+        if service.plan_definition_canonical_url and service.library_canonical_url:
+            try:
+                await hapi.read("PlanDefinition", service.plan_definition_canonical_url.rsplit("/", 1)[-1])
+                continue
+            except FHIRClientError as exc:
+                if exc.status_code != 404:
+                    raise
+        try:
+            if not service.cql_source:
+                service.conditions, service.cql_source = compile_rule_document(
+                    service.conditions, service.card_config or {}, service_id=service.service_id, hook_type=service.hook_type,
+                    valueset_codes=await valueset_codes_for_rule(service.conditions, db),
+                )
+            artifacts = await materialize_cql_service(
+                service_id=service.service_id, name=service.name, description=service.description,
+                hook_type=service.hook_type, cql_source=service.cql_source, card_config=service.card_config or {},
+                prefetch_config=service.prefetch_config, visual_service_db_id=service.id,
+                stable=True, library_version=f"1.0.{service.version or 0}",
+            )
+        except Exception as exc:  # noqa: BLE001 — one bad row must not stop the rest
+            logger.error("Could not materialise rule service %s: %s", service.service_id, getattr(exc, "detail", exc))
+            continue
+        service.library_canonical_url = artifacts.library_canonical_url
+        service.plan_definition_canonical_url = artifacts.plan_definition_canonical_url
+        await db.commit()
+        try:
+            await hapi.delete("PlanDefinition", f"vb-{service.service_id}")
+        except FHIRClientError as exc:
+            if exc.status_code not in (404, 410):
+                logger.warning("Could not delete PlanDefinition/vb-%s: %s", service.service_id, exc)
+        done.append(service.service_id)
+        logger.info("Materialised rule service %s as %s", service.service_id, artifacts.library_canonical_url)
+    return done
+
+
 async def reconcile_visual_services(db, hapi: HAPIFHIRClient) -> List[str]:
 
-    """Create the missing `vb-*` PlanDefinitions. Returns the service ids fixed.
+    """Make every ACTIVE row a service HAPI knows: migrate condition trees to
+    rule documents, materialise rule rows that have no Library, and create the
+    missing `vb-*` PlanDefinitions for whatever still runs on the Python
+    evaluator. Returns the service ids fixed.
 
     Raises if HAPI cannot be reached at all (so the caller can retry); a
     failure on one service is logged and the rest continue.
     """
     from .visual_builder_service import build_visual_plan_definition
 
+    fixed: List[str] = []
+    fixed += await migrate_legacy_condition_trees(db)
+    fixed += await materialize_rule_services(db, hapi)
+
     rows = (await db.execute(
         select(VisualServiceConfig).where(VisualServiceConfig.status == "ACTIVE")
     )).scalars().all()
 
-    fixed: List[str] = []
     for service in rows:
         if runs_on_cql(service.service_type):
             continue  # CQL-executed rows own a PlanDefinition from their save step
@@ -94,7 +194,7 @@ async def _run_with_retries(session_factory: Callable, hapi: HAPIFHIRClient) -> 
             async with session_factory() as db:
                 fixed = await reconcile_visual_services(db, hapi)
             if fixed:
-                logger.info("CDS seed reconcile: created PlanDefinitions for %s", ", ".join(fixed))
+                logger.info("CDS seed reconcile: fixed %s", ", ".join(fixed))
             return
         except Exception as exc:  # noqa: BLE001 — HAPI/DB not ready yet
             if attempt == _ATTEMPTS:

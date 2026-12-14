@@ -1,43 +1,39 @@
 """The seed file and the wizard's starter templates must describe the same
-services, in the shape VisualServiceProvider evaluates.
+services, as rule_version 2 documents the compiler accepts.
 
-The old seed used `{"field": ..., "operator": "not_within"}` — a shape no
-evaluator ever read — so even with a PlanDefinition the examples could not
-fire. This parses the SQL literals and the JS module (it is data, so a
-JSON-ish extraction is enough) and checks both against the provider's
-vocabulary.
+The seed SQL is generated from the template module (same six services, same
+documents); this parses the SQL literals and the JS module (it is data, so a
+JSON-ish extraction is enough) and checks both against the rule model and
+the compiler, so a template a learner can pick is one that fires on the
+demo data and a seeded row is one the Studio can open.
 """
 import json
 import re
 from pathlib import Path
 
+import pytest
+
+from api.cds_studio.rule_compiler import compile_rule
+from api.cds_studio.rule_legacy import _card
+from api.cds_studio.rule_model import RuleDocument, is_rule_document
+
 REPO = Path(__file__).resolve().parents[4]
 SEED = REPO / "postgres-init" / "07_cds_visual_builder_seed.sql"
 TEMPLATES = REPO / "frontend" / "src" / "modules" / "cds-studio" / "components" / "builder" / "starterTemplates.js"
 
-# Vocabulary of backend/api/cds_studio/visual_service_provider.py
-DATA_SOURCES = {"patient.age", "patient.gender", "conditions", "medications", "allergies",
-                "lab.value", "vital.value", "encounter.lastDate", "screening.gap"}
-NEEDS_CATALOG = {"lab.value", "vital.value", "screening.gap"}
-# What the builder offers per data type (frontend/src/modules/cds-studio/types/serviceTypes.js,
-# CONDITION_OPERATORS). A seed row using any other operator renders with an
-# empty Operator box when opened in the wizard, which is how "contains" on
-# the problem list was caught (2026-12-13).
-CODE_OPERATORS = {"==", "!=", "exists", "notExists", "in", "notIn"}
-DATE_OPERATORS = {">", "<", ">=", "<=", "withinDays", "olderThanDays"}
-CODE_SOURCES = {"conditions", "medications", "allergies"}
-DATE_SOURCES = {"encounter.lastDate", "screening.gap"}
-OPERATORS = {"==", "!=", ">", "<", ">=", "<=", "contains", "not_contains", "startsWith", "endsWith",
-             "exists", "notExists", "in", "notIn", "withinDays", "olderThanDays"}
 
-
-def _seed_services():
+def _seed_rows():
     sql = SEED.read_text()
-    ids = re.findall(r"^\s*'([a-z0-9-]+)',\n\s*'[^']+',\n\s*'[^']*',\n\s*'[a-z-]+',", sql, re.M)
-    conditions = [json.loads(m) for m in re.findall(r"'(\[\{\"type\": \"group\".*?\}\])'::jsonb", sql, re.S)]
+    ids = re.findall(r"^\s*'([a-z0-9-]+)',\n\s*'[^']+',\n\s*'[^']*',\n\s*'([a-z-]+)',", sql, re.M)
+    # per INSERT: conditions, card_config, display_config, prefetch_config
+    literals = [[json.loads(m.replace("''", "'")) for m in re.findall(r"'(\{.*?\})'::jsonb", block, re.S)]
+                for block in sql.split("INSERT INTO")[1:]]
+    rules = [lits[0] for lits in literals]
+    cards = [lits[1] for lits in literals]
     statuses = re.findall(r"^\s*'(ACTIVE|DRAFT|INACTIVE)', \d+, 'system'", sql, re.M)
-    assert len(ids) == len(conditions) == len(statuses) > 0, (ids, len(conditions), statuses)
-    return dict(zip(ids, conditions)), statuses
+    assert len(ids) == len(rules) == len(cards) == len(statuses) > 0, (ids, len(rules), len(cards), statuses)
+    return [{"service_id": sid, "service_type": stype, "rule": rule, "card": card, "status": status}
+            for (sid, stype), rule, card, status in zip(ids, rules, cards, statuses)]
 
 
 def _template_ids():
@@ -45,59 +41,36 @@ def _template_ids():
     return re.findall(r"^\s+service_id: '([a-z0-9-]+)',", js, re.M)
 
 
-def _walk(node):
-    if node.get("type") == "group":
-        assert node["operator"] in {"AND", "OR", "NOT"}
-        assert node["conditions"], "empty group never fires"
-        for child in node["conditions"]:
-            yield from _walk(child)
-    else:
-        yield node
+def test_every_seed_is_an_active_rule_document_that_compiles_cleanly():
+    rows = _seed_rows()
+    for row in rows:
+        assert row["service_type"] == "rule-based", row["service_id"]
+        assert row["status"] == "ACTIVE", row["service_id"]
+        assert is_rule_document(row["rule"]), row["service_id"]
+        doc = RuleDocument.model_validate({**row["rule"], "card": _card(row["card"])})
+        compiled = compile_rule(doc, service_id=row["service_id"])
+        # an uncoded set ("every encounter", "every active order") is deliberate in two seeds
+        assert all("no code filter" in w for w in compiled.warnings), (row["service_id"], compiled.warnings)
+        assert "define Applicability:" in compiled.cql
 
 
-def test_seed_conditions_use_the_provider_vocabulary():
-    services, statuses = _seed_services()
-    assert set(statuses) == {"ACTIVE"}
-    for service_id, tree in services.items():
-        for cond in _walk(tree[0]):
-            assert cond["dataSource"] in DATA_SOURCES, (service_id, cond)
-            assert cond["operator"] in OPERATORS, (service_id, cond)
-            if cond["dataSource"] in NEEDS_CATALOG:
-                assert cond["catalogSelection"] and cond["catalogSelection"].get("code"), (service_id, cond)
+def test_seed_sets_name_codes_so_the_rule_fires_on_demo_data():
+    """A set without codes reads every record of its kind; the compiler warns,
+    and the warning check above catches it. This pins the stronger rule for
+    seeds: every coded set carries a system and a code."""
+    for row in _seed_rows():
+        for name, ev in row["rule"]["sets"].items():
+            codes = ev.get("codes")
+            if codes and codes.get("codes"):
+                for c in codes["codes"]:
+                    assert c.get("system") and c.get("code"), (row["service_id"], name, c)
 
 
-def _rule_template_ids():
-    """Templates whose config is a rule document (service_type 'rule-based')."""
-    js = TEMPLATES.read_text()
-    return re.findall(r"service_id: '([a-z0-9-]+)',\n\s+name: '[^']+',\n\s+description: '[^']+',\n\s+service_type: 'rule-based'", js)
+def test_seed_and_starter_templates_name_the_same_services():
+    assert sorted(r["service_id"] for r in _seed_rows()) == sorted(_template_ids())
 
 
-def test_every_seed_has_a_starter_template():
-    """Seeds are the visual (condition-tree) services the demo ships with;
-    each is also offered as a template. Rule-document templates have no
-    seed yet: seeding them needs the Library materialised at startup, which
-    is phase 3 of docs/design/CDS_RULE_ENGINE.md."""
-    services, _ = _seed_services()
-    templates = set(_template_ids())
-    rule_templates = set(_rule_template_ids())
-    assert set(services) <= templates
-    assert templates - set(services) == rule_templates, templates - set(services)
-
-
-def _leaves(nodes):
-    for n in nodes:
-        if n.get("type") == "group":
-            yield from _leaves(n["conditions"])
-        else:
-            yield n
-
-
-def test_seed_operators_are_ones_the_builder_offers():
-    services, _ = _seed_services()
-    for service_id, conditions in services.items():
-        for leaf in _leaves(conditions):
-            src, op = leaf["dataSource"], leaf["operator"]
-            if src in CODE_SOURCES:
-                assert op in CODE_OPERATORS, (service_id, src, op)
-            if src in DATE_SOURCES:
-                assert op in DATE_OPERATORS, (service_id, src, op)
+@pytest.mark.parametrize("field", ["summary", "indicator"])
+def test_seed_cards_carry_what_a_card_needs(field):
+    for row in _seed_rows():
+        assert row["card"].get(field), (row["service_id"], field)

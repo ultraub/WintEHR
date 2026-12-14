@@ -161,3 +161,44 @@ export const describeSet = (name, set) => {
   if (set.context === 'draft-orders') parts.push('from the order being placed');
   return `${name}: ${parts.join(', ')}`;
 };
+
+/**
+ * Plain-language text for a when-node, e.g. "has at least one ACE inhibitor
+ * orders", "no Recent potassium results", "patient age >= 65".
+ */
+export const describeNode = (node) => {
+  if (!node || typeof node !== 'object') return '';
+  const type = nodeType(node);
+  switch (type) {
+    case 'exists': return `has at least one ${node.exists || '…'}`;
+    case 'count': return `count of ${node.count?.of || '…'} ${node.count?.op || ''} ${node.count?.value ?? ''}`.trim();
+    case 'compare': return `${node.compare?.left || '…'} ${node.compare?.op || ''} ${node.compare?.value ?? ''}${node.compare?.unit ? ` ${node.compare.unit}` : ''}`.trim();
+    case 'age': return `patient age ${node.age?.op || ''} ${node.age?.value ?? ''}`.trim();
+    case 'gender': return `patient gender is ${node.gender || '…'}`;
+    case 'not': {
+      const inner = node.not;
+      if (inner && nodeType(inner) === 'exists') return `no ${inner.exists || '…'}`;
+      return `not (${describeNode(inner)})`;
+    }
+    case 'all': return `all of: ${(node.all || []).map(describeNode).join('; ')}`;
+    case 'any': return `any of: ${(node.any || []).map(describeNode).join('; ')}`;
+    case 'none': return `none of: ${(node.none || []).map(describeNode).join('; ')}`;
+    default: return '';
+  }
+};
+
+/**
+ * The checks the compiler names `Check 1..n` for a rule: the children of the
+ * root group (single-child groups unwrapped), or the root block alone.
+ * Mirrors `_emit_applicability` in backend/api/cds_studio/rule_compiler.py.
+ */
+export const rootChecks = (rule) => {
+  let root = rule?.when;
+  while (root && ['all', 'any'].includes(nodeType(root)) && (root.all || root.any || []).length === 1) {
+    root = (root.all || root.any)[0];
+  }
+  if (!root) return [];
+  const type = nodeType(root);
+  if (['all', 'any', 'none'].includes(type)) return (root[type] || []).map(describeNode);
+  return [describeNode(root)];
+};

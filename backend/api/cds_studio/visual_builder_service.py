@@ -27,6 +27,7 @@ from api.external_services.registration import insert_cds_hook_service_records
 from api.auth.models import User
 
 from .visual_service_config import (
+    CohortPreviewResponse,
     VisualServiceConfig,
     VisualServiceConfigCreate,
     VisualServiceConfigUpdate,
@@ -768,6 +769,7 @@ class VisualBuilderService:
             errors = []
             warnings = []
             cards = []
+            explanation = None
 
             try:
                 if runs_on_cql(service.service_type):
@@ -795,6 +797,11 @@ class VisualBuilderService:
                             errors.append(f"[{issue.severity}] {issue.diagnostics}")
                         else:
                             warnings.append(f"[{issue.severity}] {issue.diagnostics}")
+                    # Why: every define for this patient. An engine exception
+                    # surfaces here as an error even though $apply hid it.
+                    explanation = await self._explain(service, bridge, test_request.patient_id)
+                    if explanation and explanation.get("error"):
+                        errors.append(f"[evaluation error] {explanation['error']}")
                     if not apply_result.cards and not errors:
                         warnings.append(
                             "$apply returned no cards — Applicability evaluated false for this patient."
@@ -833,7 +840,8 @@ class VisualBuilderService:
                 cards=cards,
                 execution_time_ms=execution_time,
                 errors=errors,
-                warnings=warnings
+                warnings=warnings,
+                explanation=explanation,
             )
 
         except HTTPException:
@@ -841,6 +849,127 @@ class VisualBuilderService:
         except Exception as e:
             logger.error(f"Error testing visual service: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e))
+
+    @staticmethod
+    def _library_id(service) -> Optional[str]:
+        url = service.library_canonical_url or ""
+        return url.rsplit("/", 1)[-1].split("|", 1)[0] or None
+
+    async def _explain(self, service, bridge, patient_id: str) -> Optional[Dict[str, Any]]:
+        """Library/$evaluate for one patient, grouped by what the rule
+        document calls each define: sets (with the records found), named
+        values, the root checks, the gate and the card text. A cql-based
+        service gets its defines ungrouped. Never raises: a failure is an
+        `error` entry, which the Test step shows."""
+        library_id = self._library_id(service)
+        if not library_id:
+            return None
+        try:
+            result = await bridge.evaluate(library_id, subject_ref=f"Patient/{patient_id}")
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"$evaluate failed: {exc}", "defines": {}}
+        values = result.values
+        out: Dict[str, Any] = {
+            "error": result.error,
+            "elapsed_ms": round(result.elapsed_ms),
+            "applicability": values.get("Applicability"),
+        }
+        rule = service.conditions if is_rule_service_type(service.service_type) and isinstance(service.conditions, dict) else None
+        if not rule:
+            out["defines"] = {k: v for k, v in values.items() if k != "Patient"}
+            return out
+
+        def as_list(v):
+            return [] if v is None else (v if isinstance(v, list) else [v])
+
+        out["sets"] = [
+            {"name": name, "count": len(as_list(values.get(name))), "items": as_list(values.get(name))[:8]}
+            for name in rule.get("sets", {})
+        ]
+        out["named"] = [
+            {"name": name, "value": values.get(name), "quantity": values.get(f"{name} Value"), "date": values.get(f"{name} Date")}
+            for name in rule.get("named", {})
+        ]
+        checks = [{"name": k, "value": v} for k, v in values.items() if k.startswith("Check ")]
+        checks.sort(key=lambda c: int(c["name"][6:]) if c["name"][6:].isdigit() else 0)
+        out["checks"] = checks
+        out["card"] = {"summary": values.get("CardSummary"), "detail": values.get("CardDetail")}
+        return out
+
+    async def preview_cohort(self, *, service_id: str, limit: int, current_user: User) -> CohortPreviewResponse:
+        """Evaluate Applicability for the first `limit` patients on the FHIR
+        server and say who would get the card. Sequential on purpose: HAPI's
+        engine is the bottleneck, and a burst of evaluations is what drove it
+        into its heap limit on dev (design doc §8)."""
+        import time
+
+        result = await self.db.execute(select(VisualServiceConfig).where(VisualServiceConfig.service_id == service_id))
+        service = result.scalar_one_or_none()
+        if not service:
+            raise HTTPException(status_code=404, detail=f"Visual service '{service_id}' not found")
+        if not runs_on_cql(service.service_type):
+            raise HTTPException(status_code=400, detail="Cohort preview needs a rule-based or cql-based service")
+        library_id = self._library_id(service)
+        if not library_id:
+            raise HTTPException(status_code=400, detail="Service has no Library yet — save the draft first")
+        bundle = await self.hapi.search("Patient", {"_count": limit, "_elements": "id,name,birthDate,gender"})
+        patients = [e["resource"] for e in (bundle.get("entry") or []) if e.get("resource")]
+        bridge = CQLBridge()
+        started = time.monotonic()
+        rows: List[Dict[str, Any]] = []
+        for p in patients:
+            name = ""
+            if p.get("name"):
+                n = p["name"][0]
+                name = " ".join([*(n.get("given") or []), n.get("family") or ""]).strip()
+            row = {"patient_id": p["id"], "name": name, "birth_date": p.get("birthDate"), "gender": p.get("gender"),
+                   "fired": False, "elapsed_ms": 0, "error": None}
+            try:
+                ev = await bridge.evaluate(library_id, subject_ref=f"Patient/{p['id']}", expressions=["Applicability"])
+                row["elapsed_ms"] = round(ev.elapsed_ms)
+                row["error"] = ev.error
+                row["fired"] = ev.values.get("Applicability") is True
+            except Exception as exc:  # noqa: BLE001
+                row["error"] = str(exc)[:200]
+            rows.append(row)
+        return CohortPreviewResponse(
+            service_id=service.service_id,
+            evaluated=len(rows),
+            fired=sum(1 for r in rows if r["fired"]),
+            errors=sum(1 for r in rows if r["error"]),
+            total_time_ms=round((time.monotonic() - started) * 1000),
+            patients=rows,
+        )
+
+    async def _refuse_deploy_if_rule_cannot_evaluate(self, service) -> None:
+        """Deploy smoke test on the draft Library: $apply hides engine
+        exceptions as "no cards", $evaluate reports them, and a rule that
+        cannot evaluate must not go live. Skipped (logged) when there is no
+        patient to try or $evaluate itself is unreachable."""
+        library_id = self._library_id(service)
+        if not library_id:
+            return
+        try:
+            bundle = await self.hapi.search("Patient", {"_count": 1, "_elements": "id"})
+            entries = bundle.get("entry") or []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Deploy smoke test skipped for %s: no sample patient (%s)", service.service_id, exc)
+            return
+        if not entries:
+            return
+        patient_id = entries[0]["resource"]["id"]
+        try:
+            result = await CQLBridge().evaluate(library_id, subject_ref=f"Patient/{patient_id}", expressions=["Applicability"])
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Deploy smoke test skipped for %s: $evaluate unavailable (%s)", service.service_id, exc)
+            return
+        if result.error:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Deploy refused: the rule fails to evaluate on the FHIR server ({result.error}). "
+                       "Fix the rule and save again; the Test step shows the same error.",
+            )
+
     async def _delete_superseded_library(self, canonical_url: Optional[str]) -> None:
         """Delete the Library a re-materialisation just replaced.
 
@@ -896,6 +1025,7 @@ class VisualBuilderService:
             previous_library_url = service.library_canonical_url
 
             if cql_mode:
+                await self._refuse_deploy_if_rule_cannot_evaluate(service)
                 # Re-materialize at a stable canonical URL. Library version uses
                 # the service config's `version` (auto-incremented by the trigger
                 # on every meaningful edit) so HAPI's CR cache invalidates between

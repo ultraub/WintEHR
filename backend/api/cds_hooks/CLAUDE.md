@@ -107,7 +107,7 @@ surface.
 
 ```
 backend/api/cds_hooks/
-├── cql_bridge.py                 # Validate, $apply, RequestGroup→Card translator
+├── cql_bridge.py                 # Validate, $apply, Library/$evaluate (explanations), RequestGroup→Card translator
 ├── cql_dev_helper.py             # Content-hashed Library upload (cache-bust during draft)
 └── providers/cql_backed_provider.py  # Service provider — calls the bridge
 

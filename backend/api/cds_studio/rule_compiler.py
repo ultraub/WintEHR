@@ -128,7 +128,7 @@ class _Compiler:
             self._emit_set(name, ev)
         for name, sel in self.rule.named.items():
             self._emit_named(name, sel.select, sel.of)
-        self.body.append(f"define Applicability: {_unwrap(self._node(self.rule.when))}")
+        self._emit_applicability()
         self._emit_card(self.rule.card)
 
         lines = [
@@ -260,6 +260,29 @@ class _Compiler:
         return f"FHIRHelpers.ToQuantity({alias}.value as FHIR.Quantity)"
 
     # ---- predicates --------------------------------------------------------
+
+    def _emit_applicability(self) -> None:
+        """The root group's children become `Check 1..n` defines and
+        Applicability combines them, so `Library/$evaluate` can say which
+        check held for a patient (the Test step's explanation). A single
+        block is `Check 1` alone."""
+        root = self.rule.when
+        while root.block in ("all", "any") and len(root.all or root.any or []) == 1:
+            root = (root.all or root.any)[0]
+        if root.block in ("all", "any", "none"):
+            children = root.all or root.any or root.none
+            joiner = " or " if root.block in ("any", "none") else " and "
+        else:
+            children, joiner = [root], " and "
+        names = []
+        for i, child in enumerate(children, 1):
+            name = f"Check {i}"
+            self.body.append(f"define {q(name)}: {_unwrap(self._node(child))}")
+            names.append(q(name))
+        combined = joiner.join(names)
+        if root.block == "none":
+            combined = f"not ({combined})" if len(names) > 1 else f"not {combined}"
+        self.body.append(f"define Applicability: {combined}")
 
     def _node(self, node: Node) -> str:
         b = node.block

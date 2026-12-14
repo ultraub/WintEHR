@@ -394,6 +394,23 @@ class ServiceTestResponse(BaseModel):
     execution_time_ms: float
     errors: List[str] = []
     warnings: List[str] = []
+    # CQL-executed services: every define of the Library for this patient
+    # (Library/$evaluate), grouped for the Test step's "why" panel.
+    explanation: Optional[Dict[str, Any]] = None
+
+
+class CohortPreviewRequest(BaseModel):
+    """Which demo patients would this service fire for?"""
+    limit: int = Field(20, ge=1, le=50, description="How many patients to evaluate")
+
+
+class CohortPreviewResponse(BaseModel):
+    service_id: str
+    evaluated: int
+    fired: int
+    errors: int
+    total_time_ms: float
+    patients: List[Dict[str, Any]]  # {patient_id, name, birth_date, gender, fired, elapsed_ms, error}
 
 
 class ServiceAnalytics(BaseModel):

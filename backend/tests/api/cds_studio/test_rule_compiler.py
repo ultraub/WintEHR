@@ -23,12 +23,18 @@ SEED = HERE.parents[3] / "postgres-init" / "07_cds_visual_builder_seed.sql"
 
 
 def _seeds():
+    """(service_id, rule document, card) for every seeded service: the seed
+    file holds rule_version 2 documents since phase 3 (previously condition
+    trees, converted with rule_legacy)."""
     sql = SEED.read_text()
-    ids = re.findall(r"^\s*'([a-z0-9-]+)',\n\s*'[^']+',\n\s*'[^']*',\n\s*'[a-z-]+',", sql, re.M)
-    conds = [json.loads(m) for m in re.findall(r"'(\[\{\"type\": \"group\".*?\}\])'::jsonb", sql, re.S)]
-    cards = [json.loads(m) for m in re.findall(r"'(\{\"summary\":.*?\})'::jsonb", sql, re.S)]
-    assert len(ids) == len(conds) == len(cards) == 5
-    return list(zip(ids, conds, cards))
+    ids = re.findall(r"^\s*'([a-z0-9-]+)',\n\s*'[^']+',\n\s*'[^']*',\n\s*'rule-based',", sql, re.M)
+    # per INSERT: conditions, card_config, display_config, prefetch_config
+    literals = [[json.loads(m.replace("''", "'")) for m in re.findall(r"'(\{.*?\})'::jsonb", block, re.S)]
+                for block in sql.split("INSERT INTO")[1:]]
+    rules = [lits[0] for lits in literals]
+    cards = [lits[1] for lits in literals]
+    assert len(ids) == len(rules) == len(cards) == 6, (len(ids), len(rules), len(cards))
+    return list(zip(ids, rules, cards))
 
 
 def _rule(**overrides):
@@ -49,11 +55,11 @@ def _defines(cql):
 
 # ---- golden -------------------------------------------------------------------
 
-@pytest.mark.parametrize("sid,conditions,card", _seeds(), ids=lambda v: v if isinstance(v, str) else "")
-def test_seed_compiles_to_golden_cql(sid, conditions, card):
-    conv = from_condition_tree(conditions, card)
-    assert conv.issues == []
-    compiled = compile_rule(RuleDocument.model_validate(conv.rule), service_id=sid)
+@pytest.mark.parametrize("sid,rule,card", _seeds(), ids=lambda v: v if isinstance(v, str) else "")
+def test_seed_compiles_to_golden_cql(sid, rule, card):
+    from api.cds_studio.rule_legacy import _card
+    compiled = compile_rule(RuleDocument.model_validate({**rule, "card": _card(card)}), service_id=sid)
+    assert all("no code filter" in w for w in compiled.warnings), compiled.warnings  # "every Encounter" is what those seeds mean
     assert compiled.cql == (GOLDEN / f"{sid}.cql").read_text(), f"golden drift for {sid}"
 
 
@@ -63,8 +69,8 @@ def test_every_golden_file_has_a_seed():
 
 # ---- the wintehrdev rules ------------------------------------------------------
 
-@pytest.mark.parametrize("sid,conditions,card", _seeds(), ids=lambda v: v if isinstance(v, str) else "")
-def test_no_window_uses_the_folded_date_search(sid, conditions, card):
+@pytest.mark.parametrize("sid,rule,card", _seeds(), ids=lambda v: v if isinstance(v, str) else "")
+def test_no_window_uses_the_folded_date_search(sid, rule, card):
     """`during`/`in` on a retrieve alias is folded into a HAPI date search that
     throws ClassCastException on hapi:v8.8.0-1 and $apply hides it (§8)."""
     cql = (GOLDEN / f"{sid}.cql").read_text()
@@ -107,7 +113,8 @@ def test_code_filters_declare_terminology_once_per_system():
     d = _defines(cql)
     assert d["HTN"] == '[Condition: "HTN codes"] X where exists (X.clinicalStatus.coding SC where SC.code in { \'active\' })'
     assert d["Statins"] == '[MedicationRequest: "Statins ValueSet"] X where X.status in { \'active\' }'  # no expansion given: retrieve form
-    assert d["Applicability"] == 'exists "HTN" and not exists "Statins"'
+    assert d["Check 1"] == 'exists "HTN"' and d["Check 2"] == 'not exists "Statins"'
+    assert d["Applicability"] == '"Check 1" and "Check 2"'
 
 
 def test_latest_selection_gets_value_and_date_and_compare_is_null_safe():
@@ -115,12 +122,13 @@ def test_latest_selection_gets_value_and_date_and_compare_is_null_safe():
     assert d["Latest A1c"] == 'Last("A1c" X sort by FHIRHelpers.ToDateTime(effective as FHIR.dateTime))'
     assert d["Latest A1c Value"] == 'FHIRHelpers.ToQuantity("Latest A1c".value as FHIR.Quantity)'
     assert d["Latest A1c Date"] == 'FHIRHelpers.ToDateTime(("Latest A1c".effective as FHIR.dateTime))'
-    assert d["Applicability"] == '"Latest A1c Value" is not null and "Latest A1c Value".value >= 9'
+    assert d["Check 1"] == '"Latest A1c Value" is not null and "Latest A1c Value".value >= 9'
+    assert d["Applicability"] == '"Check 1"'
 
 
 def test_compare_with_unit_converts():
     rule = _rule(when={"compare": {"left": "Latest A1c", "op": ">=", "value": 9, "unit": "%"}})
-    assert '"Latest A1c Value" >= 9 \'%\'' in _defines(compile_rule(rule, service_id="x").cql)["Applicability"]
+    assert '"Latest A1c Value" >= 9 \'%\'' in _defines(compile_rule(rule, service_id="x").cql)["Check 1"]
 
 
 def test_blood_pressure_component_reads_the_component_value():
@@ -144,10 +152,10 @@ def test_max_min_count_age_gender_and_groups():
     d = _defines(compile_rule(rule, service_id="x").cql)
     assert d["Peak A1c"] == 'Max("A1c" X return FHIRHelpers.ToQuantity(X.value as FHIR.Quantity))'
     assert d["N"] == 'Count("A1c")'
-    assert d["Applicability"] == (
-        '("Peak A1c" is not null and "Peak A1c".value > 9.5) or (AgeInYears() >= 65 and Patient.gender = \'female\' '
-        'and Count("A1c") >= 2) or not exists "A1c"'
-    )
+    assert d["Check 1"] == '"Peak A1c" is not null and "Peak A1c".value > 9.5'
+    assert d["Check 2"] == 'AgeInYears() >= 65 and Patient.gender = \'female\' and Count("A1c") >= 2'
+    assert d["Check 3"] == 'not exists "A1c"'
+    assert d["Applicability"] == '"Check 1" or "Check 2" or "Check 3"'
 
 
 def test_card_placeholders_become_string_concatenation():
@@ -264,7 +272,8 @@ def test_single_child_groups_collapse():
         {"type": "group", "operator": "NOT", "conditions": [{"type": "condition", "dataSource": "patient.age", "operator": "<", "value": 18}]},
     ]}])
     assert conv.rule["when"] == {"none": [{"age": {"op": "<", "value": 18}}]}
-    assert _defines(compile_rule(RuleDocument.model_validate(conv.rule), service_id="x").cql)["Applicability"] == "not AgeInYears() < 18"
+    d = _defines(compile_rule(RuleDocument.model_validate(conv.rule), service_id="x").cql)
+    assert d["Check 1"] == "AgeInYears() < 18" and d["Applicability"] == 'not "Check 1"'
 
 
 def test_duplicate_labels_get_numbered():
@@ -319,3 +328,10 @@ def test_medication_valueset_is_inlined_from_the_studio_expansion_or_falls_back_
     compiled = compile_rule(rule, service_id="x", hook_type="patient-view")
     assert _defines(compiled.cql)["ACEi"] == '[MedicationRequest: "ACEi ValueSet"] X'
     assert len(compiled.warnings) == 1 and "reads every MedicationRequest" in compiled.warnings[0]
+
+
+def test_none_root_with_several_blocks_negates_the_disjunction():
+    rule = _rule(named={}, when={"none": [{"age": {"op": "<", "value": 18}}, {"gender": "male"}]})
+    d = _defines(compile_rule(rule, service_id="x").cql)
+    assert d["Check 1"] == "AgeInYears() < 18" and d["Check 2"] == "Patient.gender = 'male'"
+    assert d["Applicability"] == 'not ("Check 1" or "Check 2")'
