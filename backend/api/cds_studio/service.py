@@ -931,10 +931,12 @@ class CDSStudioService:
                     ), {"sid": service_id})).fetchone()
                     if row and row[0]:
                         library_urls.append(row[0])
-                    await self.db.execute(sa_text(
-                        """DELETE FROM cds_visual_builder.service_configs
-                           WHERE service_id = :sid"""
-                    ), {"sid": service_id})
+                    # service_versions and execution_logs key on the string id
+                    # with no foreign key, so they outlive the row otherwise.
+                    for table in ("service_versions", "execution_logs", "service_configs"):
+                        await self.db.execute(sa_text(
+                            f"DELETE FROM cds_visual_builder.{table} WHERE service_id = :sid"
+                        ), {"sid": service_id})
                     await self.db.commit()
                 except Exception as e:
                     logger.error(f"Error hard-deleting local config for {service_id}: {e}")
@@ -1078,20 +1080,25 @@ class CDSStudioService:
             if not row:
                 return {"success": False, "error": f"Version {target} not found"}
 
+            # asyncpg binds a jsonb parameter from text, not from a Python
+            # list/dict ("'list' object has no attribute 'encode'", B25).
+            def _jsonb(value):
+                return None if value is None else json.dumps(value)
+
             await self.db.execute(sa_text(
                 """UPDATE cds_visual_builder.service_configs
-                   SET conditions = :conditions,
-                       card_config = :card_config,
-                       display_config = :display_config,
-                       prefetch_config = :prefetch_config,
+                   SET conditions = CAST(:conditions AS jsonb),
+                       card_config = CAST(:card_config AS jsonb),
+                       display_config = CAST(:display_config AS jsonb),
+                       prefetch_config = CAST(:prefetch_config AS jsonb),
                        cql_source = :cql_source,
                        updated_at = NOW()
                    WHERE service_id = :sid"""
             ), {
-                "conditions": row[0],
-                "card_config": row[1],
-                "display_config": row[2],
-                "prefetch_config": row[3],
+                "conditions": _jsonb(row[0]),
+                "card_config": _jsonb(row[1]),
+                "display_config": _jsonb(row[2]),
+                "prefetch_config": _jsonb(row[3]),
                 "cql_source": row[4],
                 "sid": service_id
             })

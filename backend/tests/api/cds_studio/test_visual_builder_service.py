@@ -128,25 +128,30 @@ def test_service_accepts_injected_db_and_hapi_client():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_delete_draft_library_removes_only_content_hashed_drafts():
-    """Deploy, update and delete all call this: the draft a save uploaded
-    is litter once a stable Library (or a newer draft) replaces it, but a
-    stable `<Name>V<n>` Library belongs to the deployed PlanDefinition."""
+async def test_delete_superseded_library_removes_whatever_the_row_stopped_pointing_at():
+    """Deploy, update and delete all call this. A deploy replaces the draft;
+    an edit of a live service replaces its stable `<Name>V<n>` Library with
+    a new draft, and that stable one was orphaned for good (B26, found live:
+    one Library left after a create/deploy/edit/delete round trip)."""
     hapi = AsyncMock()
     svc = VisualBuilderService(db=AsyncMock(), hapi_client=hapi)
 
-    await svc._delete_draft_library("http://wintehr.example.org/Library/DraftSeniorCqlbe32a0078903")
+    await svc._delete_superseded_library("http://wintehr.example.org/Library/DraftSeniorCqlbe32a0078903")
     hapi.delete.assert_awaited_once_with("Library", "DraftSeniorCqlbe32a0078903")
 
     hapi.delete.reset_mock()
-    await svc._delete_draft_library("http://wintehr.example.org/Library/SeniorCqlV101")
-    await svc._delete_draft_library(None)
+    await svc._delete_superseded_library("http://wintehr.example.org/Library/SeniorCqlV101|1.0.1")
+    hapi.delete.assert_awaited_once_with("Library", "SeniorCqlV101")
+
+    hapi.delete.reset_mock()
+    await svc._delete_superseded_library(None)
+    await svc._delete_superseded_library("")
     hapi.delete.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_delete_draft_library_failure_is_logged_not_raised():
+async def test_delete_superseded_library_failure_is_logged_not_raised():
     hapi = AsyncMock()
     hapi.delete = AsyncMock(side_effect=RuntimeError("HAPI down"))
     svc = VisualBuilderService(db=AsyncMock(), hapi_client=hapi)
-    await svc._delete_draft_library("http://x/Library/DraftAbc123")  # no raise
+    await svc._delete_superseded_library("http://x/Library/DraftAbc123")  # no raise

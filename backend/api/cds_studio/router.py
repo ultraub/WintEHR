@@ -329,11 +329,15 @@ async def rollback_service(
     """
     try:
         result = await studio_service.rollback_service(service_id, request)
+        if not result.get("success", True):
+            error = result.get("error", "Rollback failed")
+            raise HTTPException(status_code=404 if "not found" in error else 400, detail=error)
+        # Pass the service's fields through (new_version, rolled_back_to,
+        # redeployed, notes): VersionHistory.jsx reads them for its message.
         return {
-            "success": True,
+            **result,
             "service_id": service_id,
-            "new_version": result["new_version"],
-            "message": f"Rolled back to version {request.target_version}"
+            "message": f"Rolled back to version {request.target_version}",
         }
     except ValueError as e:
         logger.warning("Rollback rejected for service %s: %s", service_id, e)

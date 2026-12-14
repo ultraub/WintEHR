@@ -548,7 +548,7 @@ class VisualBuilderService:
                 service.library_canonical_url = artifacts.library_canonical_url
                 service.plan_definition_canonical_url = artifacts.plan_definition_canonical_url
                 if previous_library_url != artifacts.library_canonical_url:
-                    await self._delete_draft_library(previous_library_url)
+                    await self._delete_superseded_library(previous_library_url)
 
 
             # Update metadata (updated_at is automatically set by database)
@@ -632,7 +632,7 @@ class VisualBuilderService:
                             resource_type, resource_id, service_id, exc,
                         )
                 # A never-deployed CQL service still points at its draft Library.
-                await self._delete_draft_library(library_url)
+                await self._delete_superseded_library(library_url)
 
 
             logger.info(f"Archived visual service: {service_id}")
@@ -750,23 +750,26 @@ class VisualBuilderService:
         except Exception as e:
             logger.error(f"Error testing visual service: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e))
-    async def _delete_draft_library(self, canonical_url: Optional[str]) -> None:
-        """Delete a content-hashed draft Library (`Draft<Name><hash>`) from HAPI.
+    async def _delete_superseded_library(self, canonical_url: Optional[str]) -> None:
+        """Delete the Library a re-materialisation just replaced.
 
-        Stable (deployed) Libraries are never touched here: they are named
-        `<Name>V<n>` and belong to the deployed PlanDefinition. Failures are
-        logged, not raised — a leftover draft is litter, not a broken service.
+        Library ids are per service and per content (`Draft<Name><hash>`) or
+        per deploy (`<Name>V<n>`), so once the row points elsewhere nothing
+        references the old one again: a deploy replaces the draft, an edit of
+        a live service replaces its stable Library with a new draft (B26).
+        Failures are logged, not raised — a leftover Library is litter, not a
+        broken service.
         """
         if not canonical_url:
             return
         library_id = canonical_url.rsplit("/", 1)[-1].split("|", 1)[0]
-        if not library_id.startswith("Draft"):
+        if not library_id:
             return
         try:
             await self.hapi.delete("Library", library_id)
-            logger.info("Deleted superseded draft Library/%s", library_id)
+            logger.info("Deleted superseded Library/%s", library_id)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Could not delete draft Library/%s: %s", library_id, exc)
+            logger.warning("Could not delete superseded Library/%s: %s", library_id, exc)
 
     async def deploy_visual_service(self, *, service_id: str, deployment: ServiceDeploymentRequest, current_user: User):
 
@@ -835,7 +838,7 @@ class VisualBuilderService:
                 )
                 # The draft Library the save step uploaded is superseded by the
                 # stable one; drop it so HAPI does not keep one per edit.
-                await self._delete_draft_library(previous_library_url)
+                await self._delete_superseded_library(previous_library_url)
             else:
                 # Visual condition tree: a metadata-only PlanDefinition in HAPI
                 # for discovery. The runtime VisualServiceProvider interprets the
