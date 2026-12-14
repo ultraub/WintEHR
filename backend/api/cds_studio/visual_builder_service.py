@@ -132,6 +132,25 @@ class _CQLValidateResponse(BaseModel):
     issues: List[_CQLValidateIssue]
 
 
+class _RuleCompileRequest(BaseModel):
+    """Compile a Visual Builder rule to CQL without saving anything."""
+    service_id: str = Field("preview", description="Used for the Library name")
+    hook_type: str = Field("patient-view")
+    conditions: Any = Field(None, description="Legacy condition tree or a rule_version 2 document")
+    card_config: Optional[Dict[str, Any]] = Field(None, description="Card; its summary/detail become CardSummary/CardDetail")
+    validate_on_hapi: bool = Field(False, description="Also run the CQL through HAPI's validator")
+
+
+class _RuleCompileResponse(BaseModel):
+    ok: bool
+    cql: str = ""
+    library_name: str = ""
+    rule: Optional[Dict[str, Any]] = None
+    issues: List[str] = Field(default_factory=list, description="Why the rule could not be converted or compiled")
+    warnings: List[str] = Field(default_factory=list, description="Compiled, but worth knowing")
+    hapi_issues: List[_CQLValidateIssue] = Field(default_factory=list)
+
+
 class _CQLDataReqRequest(BaseModel):
     cql: str = Field(..., description="Full CQL library text")
 
@@ -1098,6 +1117,39 @@ class VisualBuilderService:
             prefetch=_data_requirements_to_prefetch(reqs),
             raw_data_requirements=reqs,
         )
+    async def compile_rule_preview(self, *, body: _RuleCompileRequest, bridge: Optional[CQLBridge] = None) -> _RuleCompileResponse:
+        """Legacy tree or rule document → CQL. Pure except for the optional HAPI validation."""
+        from pydantic import ValidationError
+
+        from .rule_compiler import compile_rule
+        from .rule_legacy import from_condition_tree
+        from .rule_model import RuleDocument, is_rule_document
+
+        issues: List[str] = []
+        if is_rule_document(body.conditions):
+            rule_dict = body.conditions
+        else:
+            conversion = from_condition_tree(body.conditions, body.card_config)
+            issues.extend(conversion.issues)
+            rule_dict = conversion.rule
+        if rule_dict is None:
+            return _RuleCompileResponse(ok=False, issues=issues or ["nothing to compile"])
+        try:
+            rule = RuleDocument.model_validate(rule_dict)
+            compiled = compile_rule(rule, service_id=body.service_id or "preview", hook_type=body.hook_type)
+        except (ValidationError, ValueError) as exc:
+            issues.append(str(exc))
+            return _RuleCompileResponse(ok=False, rule=rule_dict, issues=issues)
+        response = _RuleCompileResponse(
+            ok=True, cql=compiled.cql, library_name=compiled.library_name, rule=rule_dict,
+            issues=issues, warnings=compiled.warnings,
+        )
+        if body.validate_on_hapi and bridge is not None:
+            result = await bridge.validate_cql(compiled.cql)
+            response.hapi_issues = [_CQLValidateIssue(severity=i.severity, diagnostics=i.diagnostics) for i in result.issues]
+            response.ok = bool(result.ok)
+        return response
+
     async def get_service_fhir_preview(self, *, service_id: str, current_user: User):
         """Show what the generated FHIR Library + PlanDefinition look like. (moved verbatim from the router)."""
         query = select(VisualServiceConfig).where(VisualServiceConfig.service_id == service_id)

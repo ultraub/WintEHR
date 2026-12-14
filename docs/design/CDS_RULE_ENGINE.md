@@ -238,6 +238,15 @@ the answer is caching compiled ELM per Library, not a second engine.
    Rejected: asking the author for a unit with no default (friction and
    typos) and comparing bare numbers (silently wrong across units).
 
+## Status
+
+| Phase | State | Where |
+|---|---|---|
+| 0 spike | done 2026-12-13 | §8 |
+| 1 model + compiler + Show CQL | in review | `backend/api/cds_studio/rule_model.py`, `rule_legacy.py`, `rule_compiler.py`; `POST /api/cds-visual-builder/rules/compile`; `RuleCQLPreview.jsx`; golden tests in `backend/tests/api/cds_studio/golden/` |
+| 2 builder on the rule model | not started | |
+| 3 explain, Test step, retire Python evaluator | not started | |
+
 ## 8. Phase 0 spike results (2026-12-13, wintehrdev)
 
 Hand-compiled CQL twins of the five seeds (`cds-rule-engine-spike/*.cql`,
@@ -266,32 +275,49 @@ output. Cost ≈ one `$apply`. This is the "why did it fire" view for free.
 | Retrieve shape in the CQL | Warm median | Note |
 |---|---|---|
 | `[Condition: "CKD3"]` (code-filtered) | 70 ms | faster than the Python path |
-| `[Observation: "HbA1c"]` + `Last(… sort by …)` | 80–120 ms; 1.3 s for a patient with 35 results in window | sort cost grows with results |
-| `[Encounter] E where E.period.start after Now() - 180 days` | 650 ms | pulls all 337 encounters, filters in memory |
-| `[Encounter] E where E.period during Interval[Now() - 180 days, Now()]` | 126 ms | **date-range optimization folds into the search**; 5× faster |
-| `[MedicationRequest] M where M.status = 'active'` | 1.2 s at 83 orders, 2.9 s at 539 | pages through every order; status cannot be pushed into a retrieve |
+| `[Observation: "HbA1c"]` + status filter + `Last(… sort by …)` | 350 ms | over the 10 oldest patients |
+| `[Observation: "HbA1c"] O where <bounded window>` | 390 ms | all A1c results fetched, filtered in memory |
+| `[Encounter] E where <bounded window>` | 650 ms | all 337 encounters fetched |
+| `[MedicationRequest] M where M.status = 'active'` | 640 ms median; 1.2 s at 83 orders, 2.9 s at 539 | pages through every order |
 | cold (first call after deploy) | 0.6–3.5 s | ELM compile; once per Library per JVM |
+
+**The date-range optimisation is a trap on this HAPI.** A window written
+as `O.effective during W`, `(O.effective as FHIR.dateTime) during W` or
+`… in W` is folded by cql-to-elm into a HAPI date search, and on
+hapi:v8.8.0-1 that search throws `ClassCastException` inside the engine
+(`SearchTask: Failed during search loading`). `$apply` turns it into "no
+cards" and `$evaluate` into an `evaluation error` parameter, in ~50 ms,
+which is what an earlier draft of this section mistook for a 5× speed-up.
+The bounded form `<date> same or after start of W and <date> same or
+before end of W` compiles, is correct (119 of 265 A1c results, the same
+count as the direct search) and is what the compiler emits. The compiled
+twins of the five seeds, run the same way as the hand-written ones,
+agreed on all 110 pairs with a median of 417 ms against 126 ms for the
+Python path.
 
 Consequences for the compiler:
 
-1. Emit every time window as `<primary date path> during Interval[...]`
-   on the retrieve's own date property (`effective` for Observation,
-   `period` for Encounter, `authoredOn` for MedicationRequest, `onset`
-   for Condition, `performed` for Procedure, `occurrence` for
-   Immunization). Never as `start after X`. This is what makes a window
-   cheap.
+1. Emit every time window in the bounded form above on the retrieve's own
+   date property (`effective` for Observation, `period.start` for
+   Encounter, `authoredOn` for MedicationRequest, `onset` for Condition,
+   `performed` for Procedure, `occurrence` for Immunization). Never
+   `during` / `in` on a retrieve alias; the golden tests pin this.
 2. Status cannot be a search filter in CQL. For medication sets the
    builder should default to a window ("ordered in the last 2 years") so
-   the retrieve is bounded; "active, any time" stays available but the
-   Test step shows the cost. A follow-up measurement: HAPI's
+   the compare is bounded; "active, any time" stays available but the
+   Test step shows the cost. Follow-up measurements: HAPI's
    `default_page_size` is 20 here, so a 539-order retrieve is 27 round
    trips; raising it for CR retrievals (HAPI restart, ~2 min) may remove
-   most of this.
+   most of this, and a newer HAPI may fix the date-range search.
 3. Cold compiles after deploy: warm the Library with one `$evaluate`
    as the last deploy step (also the smoke test from "Agreement").
-4. `order-select` fires per keystroke in the composer; with 1 and 2 the
-   per-call cost is in the 70–150 ms band, same as today.
+4. `order-select` fires per keystroke in the composer; code-filtered sets
+   are in the 70 ms band, windowed sets in the 400–650 ms band. The
+   builder's Test step reports the measured time so the author sees it.
 
-**Verdict.** Option B stands. Nothing found needs a second engine; the
-two costs (silent errors, unbounded retrieves) are compiler and deploy-step
-rules, listed above. Fixtures removed; the box is clean.
+**Verdict.** Option B stands. Nothing found needs a second engine. The
+costs (silent errors, the date-range trap, unbounded retrieves) are
+compiler and deploy-step rules, listed above; the 3× latency gap on
+windowed rules against the Python path is the price of one engine and the
+first thing phase 3 measures again before the Python evaluator retires.
+Fixtures removed; the box is clean.

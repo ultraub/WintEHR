@@ -38,6 +38,8 @@ from .visual_builder_service import (
     _CQLValidateRequest,
     _CQLValidateResponse,
     _FHIRPreviewResponse,
+    _RuleCompileRequest,
+    _RuleCompileResponse,
 )
 
 router = APIRouter(prefix="/api/cds-visual-builder", tags=["CDS Visual Builder"])
@@ -187,6 +189,17 @@ async def validate_cql_text(
 ):
     """Run student CQL through HAPI's `$cql` to surface compile/runtime errors."""
     return await service.validate_cql_text(body=body, bridge=bridge, current_user=current_user)
+
+
+@router.post("/rules/compile", response_model=_RuleCompileResponse)
+async def compile_rule_to_cql(
+    body: _RuleCompileRequest,
+    bridge: CQLBridge = Depends(get_cql_bridge),
+    current_user: User = Depends(get_current_user_or_demo),
+    service: VisualBuilderService = Depends(get_visual_builder_service),
+):
+    """Show the CQL a Visual Builder rule compiles to (the "Show CQL" tab). Saves nothing."""
+    return await service.compile_rule_preview(body=body, bridge=bridge)
 
 
 @router.post("/cql/data-requirements", response_model=_CQLDataReqResponse)

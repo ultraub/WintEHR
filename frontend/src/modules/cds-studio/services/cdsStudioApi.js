@@ -156,6 +156,21 @@ class CDSStudioAPI {
     }, 'data-requirements derivation failed');
   }
 
+  /**
+   * Compile a Visual Builder rule (legacy condition tree or rule_version 2
+   * document) to CQL without saving anything. Powers the "Show CQL" panel.
+   * Returns { ok, cql, library_name, rule, issues, warnings, hapi_issues }.
+   */
+  async compileRule({ serviceId, hookType, conditions, cardConfig, validateOnHapi = false }) {
+    return request('post', '/api/cds-visual-builder/rules/compile', {
+      service_id: serviceId || 'preview',
+      hook_type: hookType || 'patient-view',
+      conditions,
+      card_config: cardConfig || null,
+      validate_on_hapi: validateOnHapi
+    }, 'Failed to compile rule');
+  }
+
   async getServiceFHIRPreview(serviceId) {
     return request('get', `/api/cds-visual-builder/services/${serviceId}/fhir-preview`, undefined, 'FHIR preview unavailable');
   }
