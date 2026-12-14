@@ -578,16 +578,19 @@ class VisualServiceProvider:
                 values = [v.strip().lower() for v in str(expected_value).split(",")]
                 return str(actual_value).lower() not in values
 
-            # Temporal operators (actual_value should be days as int)
+            # Temporal operators. screening.gap hands over a day count;
+            # encounter.lastDate hands over the encounter's ISO start, which
+            # int() refused, so "last visit older than 180 days" was always
+            # False (B23). Both shapes become days-ago here.
             if operator == "withinDays":
                 if actual_value is None:
                     return False
-                return int(actual_value) <= int(expected_value)
+                return self._days_ago(actual_value) <= int(expected_value)
 
             if operator == "olderThanDays":
                 if actual_value is None:
                     return True  # No observation = older than any threshold
-                return int(actual_value) > int(expected_value)
+                return self._days_ago(actual_value) > int(expected_value)
 
             logger.warning(f"Unknown operator: {operator}")
             return False
@@ -595,6 +598,21 @@ class VisualServiceProvider:
         except (ValueError, TypeError) as e:
             logger.error(f"Error applying operator {operator}: {e}")
             return False
+
+    @staticmethod
+    def _days_ago(value: Any) -> int:
+        """Days between `value` and now: a day count passes through, an ISO
+        date or datetime (with or without offset) is measured from today."""
+        if isinstance(value, (int, float)):
+            return int(value)
+        text = str(value).strip()
+        try:
+            return int(text)
+        except ValueError:
+            pass
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        now = datetime.now(parsed.tzinfo) if parsed.tzinfo else datetime.now()
+        return (now - parsed).days
 
     async def _generate_card(
         self,

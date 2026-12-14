@@ -103,7 +103,7 @@ export const STARTER_TEMPLATES = [
       category: 'quality-improvement',
       hook_type: 'patient-view',
       conditions: group('AND', [
-        condition('conditions', 'contains', HYPERTENSION.code, HYPERTENSION),
+        condition('conditions', '==', HYPERTENSION.code, HYPERTENSION),
         condition('encounter.lastDate', 'olderThanDays', 180),
       ]),
       card: {
@@ -128,7 +128,7 @@ export const STARTER_TEMPLATES = [
       category: 'diagnosis-support',
       hook_type: 'patient-view',
       conditions: group('AND', [
-        condition('conditions', 'contains', CKD_STAGE_3.code, CKD_STAGE_3),
+        condition('conditions', '==', CKD_STAGE_3.code, CKD_STAGE_3),
       ]),
       card: {
         summary: 'Consider nephrology referral',

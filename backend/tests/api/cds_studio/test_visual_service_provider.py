@@ -4,6 +4,7 @@ The suite fakes HAPI, so a search that returns the wrong page passes every
 test; this pins the request shape instead (the pattern in
 docs/ARCHITECTURE_DEBT.md for bugs the fake cannot see).
 """
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 import pytest
@@ -48,3 +49,16 @@ async def test_search_cache_is_keyed_on_the_effective_params():
     await p._fetch_data_source_value("conditions", "pat-1", REQ, None)
     await p._fetch_data_source_value("conditions", "pat-1", REQ, None)
     assert p.hapi_client.search.await_count == 1
+
+
+def test_temporal_operators_accept_iso_dates_and_day_counts():
+    """B23: encounter.lastDate is an ISO datetime; olderThanDays did int()
+    on it and fell to the except branch, so the rule never fired."""
+    p = _provider()
+    assert p._apply_operator("1983-08-13T20:47:51+00:00", "olderThanDays", 180) is True
+    assert p._apply_operator("1983-08-13T20:47:51+00:00", "withinDays", 180) is False
+    today = datetime.now(timezone.utc).date().isoformat()
+    assert p._apply_operator(today, "withinDays", 30) is True
+    assert p._apply_operator(15841, "olderThanDays", 1095) is True
+    assert p._apply_operator(None, "olderThanDays", 1095) is True
+    assert p._apply_operator(None, "withinDays", 30) is False

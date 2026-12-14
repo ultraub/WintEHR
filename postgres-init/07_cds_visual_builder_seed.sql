@@ -79,7 +79,7 @@ INSERT INTO cds_visual_builder.service_configs (
     'quality-improvement',
     'patient-view',
     '[{"type": "group", "operator": "AND", "conditions": [
-        {"type": "condition", "dataSource": "conditions", "operator": "contains", "value": "59621000",
+        {"type": "condition", "dataSource": "conditions", "operator": "==", "value": "59621000",
          "catalogSelection": {"code": "59621000", "display": "Essential hypertension (disorder)", "system": "http://snomed.info/sct"}},
         {"type": "condition", "dataSource": "encounter.lastDate", "operator": "olderThanDays", "value": 180, "catalogSelection": null}
     ]}]'::jsonb,
@@ -106,7 +106,7 @@ INSERT INTO cds_visual_builder.service_configs (
     'diagnosis-support',
     'patient-view',
     '[{"type": "group", "operator": "AND", "conditions": [
-        {"type": "condition", "dataSource": "conditions", "operator": "contains", "value": "433144002",
+        {"type": "condition", "dataSource": "conditions", "operator": "==", "value": "433144002",
          "catalogSelection": {"code": "433144002", "display": "Chronic kidney disease stage 3 (disorder)", "system": "http://snomed.info/sct"}}
     ]}]'::jsonb,
     '{"summary": "Consider nephrology referral",

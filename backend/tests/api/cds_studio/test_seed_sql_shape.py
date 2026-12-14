@@ -19,6 +19,14 @@ TEMPLATES = REPO / "frontend" / "src" / "modules" / "cds-studio" / "components" 
 DATA_SOURCES = {"patient.age", "patient.gender", "conditions", "medications", "allergies",
                 "lab.value", "vital.value", "encounter.lastDate", "screening.gap"}
 NEEDS_CATALOG = {"lab.value", "vital.value", "screening.gap"}
+# What the builder offers per data type (frontend/src/modules/cds-studio/types/serviceTypes.js,
+# CONDITION_OPERATORS). A seed row using any other operator renders with an
+# empty Operator box when opened in the wizard, which is how "contains" on
+# the problem list was caught (2026-12-13).
+CODE_OPERATORS = {"==", "!=", "exists", "notExists", "in", "notIn"}
+DATE_OPERATORS = {">", "<", ">=", "<=", "withinDays", "olderThanDays"}
+CODE_SOURCES = {"conditions", "medications", "allergies"}
+DATE_SOURCES = {"encounter.lastDate", "screening.gap"}
 OPERATORS = {"==", "!=", ">", "<", ">=", "<=", "contains", "not_contains", "startsWith", "endsWith",
              "exists", "notExists", "in", "notIn", "withinDays", "olderThanDays"}
 
@@ -61,3 +69,22 @@ def test_seed_conditions_use_the_provider_vocabulary():
 def test_seed_and_starter_templates_name_the_same_services():
     services, _ = _seed_services()
     assert sorted(services) == sorted(_template_ids())
+
+
+def _leaves(nodes):
+    for n in nodes:
+        if n.get("type") == "group":
+            yield from _leaves(n["conditions"])
+        else:
+            yield n
+
+
+def test_seed_operators_are_ones_the_builder_offers():
+    services, _ = _seed_services()
+    for service_id, conditions in services.items():
+        for leaf in _leaves(conditions):
+            src, op = leaf["dataSource"], leaf["operator"]
+            if src in CODE_SOURCES:
+                assert op in CODE_OPERATORS, (service_id, src, op)
+            if src in DATE_SOURCES:
+                assert op in DATE_OPERATORS, (service_id, src, op)
