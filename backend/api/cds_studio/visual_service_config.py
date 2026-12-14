@@ -13,7 +13,7 @@ Educational notes:
 from sqlalchemy import Column, String, JSON, DateTime, Boolean, Text, Enum as SQLEnum, Integer
 from sqlalchemy.ext.declarative import declarative_base
 from datetime import datetime
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Union
 from pydantic import BaseModel, Field
 from enum import Enum
 import uuid
@@ -49,16 +49,33 @@ class ServiceType(str, Enum):
     WORKFLOW_AUTOMATION = "workflow-automation"
     GENERAL = "general"
     CQL_BASED = "cql-based"
+    # Rule documents (rule_version 2, api.cds_studio.rule_model) edited by the
+    # Rule Builder. `conditions` holds the document; `cql_source` is derived
+    # from it by rule_compiler on every save and runs through the same bridge
+    # as cql-based services. docs/design/CDS_RULE_ENGINE.md.
+    RULE_BASED = "rule-based"
 
 
-# Service types that store their logic as CQL rather than a condition tree.
-# Centralized so we don't sprinkle string literals across the dispatch + save paths.
+# Service types whose logic is *authored* as CQL text (the CQL editor).
 CQL_SERVICE_TYPES: frozenset[str] = frozenset({ServiceType.CQL_BASED.value})
+# Service types that *execute* through the CQL bridge ($apply): authored CQL
+# and compiled rule documents. Everything else runs VisualServiceProvider.
+CQL_EXECUTED_SERVICE_TYPES: frozenset[str] = frozenset({ServiceType.CQL_BASED.value, ServiceType.RULE_BASED.value})
 
 
 def is_cql_service_type(service_type: Optional[str]) -> bool:
-    """Return True iff the given service_type uses CQL execution."""
+    """True iff the service is authored as CQL text (cql_source is the source of truth)."""
     return service_type in CQL_SERVICE_TYPES
+
+
+def is_rule_service_type(service_type: Optional[str]) -> bool:
+    """True iff the service is a rule document compiled to CQL on save."""
+    return service_type == ServiceType.RULE_BASED.value
+
+
+def runs_on_cql(service_type: Optional[str]) -> bool:
+    """True iff hook calls for this service go through the CQL bridge."""
+    return service_type in CQL_EXECUTED_SERVICE_TYPES
 
 
 class VisualServiceConfig(Base):
@@ -257,9 +274,9 @@ class VisualServiceConfigCreate(BaseModel):
     # Note: template_id removed - not in database schema
     hook_type: str = Field(..., description="CDS Hook type", max_length=100)
 
-    conditions: List[ConditionGroup] = Field(
+    conditions: Union[List[ConditionGroup], Dict[str, Any]] = Field(
         default_factory=list,
-        description="Service conditions (empty for cql-based services)",
+        description="Condition tree (visual), a rule_version 2 document (rule-based), or empty (cql-based)",
     )
     card_config: CardConfiguration = Field(..., description="Card configuration", alias="card")  # Renamed to match DB
     display_config: DisplayConfiguration = Field(..., description="Display configuration")
@@ -283,7 +300,7 @@ class VisualServiceConfigUpdate(BaseModel):
     category: Optional[str] = Field(None, max_length=100)
     hook_type: Optional[str] = Field(None, max_length=100)
 
-    conditions: Optional[List[ConditionGroup]] = None
+    conditions: Optional[Union[List[ConditionGroup], Dict[str, Any]]] = None
     card_config: Optional[CardConfiguration] = Field(None, alias="card")  # Renamed to match DB
     display_config: Optional[DisplayConfiguration] = None
     prefetch_config: Optional[Dict[str, str]] = Field(None, alias="prefetch")  # Renamed to match DB
@@ -311,7 +328,7 @@ class VisualServiceConfigResponse(BaseModel):
     # Note: template_id removed - not in database schema
     hook_type: str
 
-    conditions: List[Dict[str, Any]]
+    conditions: Any  # list (condition tree) or dict (rule document)
     card_config: Dict[str, Any]  # Matches DB column name
     display_config: Dict[str, Any]
     prefetch_config: Optional[Dict[str, str]]  # Matches DB column name

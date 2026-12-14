@@ -39,6 +39,8 @@ from .visual_service_config import (
     ServiceTestResponse,
     ServiceAnalytics,
     is_cql_service_type,
+    is_rule_service_type,
+    runs_on_cql,
     validate_condition_structure,
 )
 from .cql_artifact_builder import (
@@ -151,6 +153,53 @@ class _RuleCompileResponse(BaseModel):
     hapi_issues: List[_CQLValidateIssue] = Field(default_factory=list)
 
 
+async def valueset_codes_for_rule(conditions: Any, db: AsyncSession) -> Dict[str, List[Dict[str, Any]]]:
+    """Member codes of the Studio ValueSets that a rule's medication sets name,
+    keyed by canonical URL; the compiler inlines them (see `compile_rule`)."""
+    from .rule_compiler import _CODE_IN_WHERE
+
+    sets = conditions.get("sets", {}) if isinstance(conditions, dict) else {}
+    urls = {
+        (ev.get("codes") or {}).get("valueset")
+        for ev in sets.values()
+        if isinstance(ev, dict) and ev.get("kind") in _CODE_IN_WHERE and (ev.get("codes") or {}).get("valueset")
+    }
+    if not urls:
+        return {}
+    result = await db.execute(
+        select(VisualValueSet.hapi_canonical_url, VisualValueSet.codes).where(
+            VisualValueSet.hapi_canonical_url.in_(urls), VisualValueSet.deleted_at.is_(None)
+        )
+    )
+    return {url: list(codes or []) for url, codes in result.all()}
+
+
+def compile_rule_document(conditions: Any, card_config: Any, *, service_id: str, hook_type: str,
+                          valueset_codes: Optional[Dict[str, List[Dict[str, Any]]]] = None):
+    """Rule-based services: validate the document, mirror the card into it,
+    compile. Returns (rule_dict, cql). Raises HTTPException(400) with the
+    reason, so a bad block never reaches HAPI."""
+    from pydantic import ValidationError
+
+    from .rule_compiler import compile_rule
+    from .rule_legacy import _card as card_from_config
+    from .rule_model import RuleDocument, is_rule_document
+
+    if not is_rule_document(conditions):
+        raise HTTPException(status_code=400, detail="rule-based services need a rule_version 2 document in `conditions`")
+    card = card_config.dict() if hasattr(card_config, "dict") else (card_config or {})
+    rule_dict = {**conditions, "card": card_from_config(card)}
+    try:
+        rule = RuleDocument.model_validate(rule_dict)
+        compiled = compile_rule(rule, service_id=service_id, hook_type=hook_type, valueset_codes=valueset_codes)
+    except ValidationError as exc:
+        problems = "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors()[:5])
+        raise HTTPException(status_code=400, detail=f"Rule is not valid: {problems}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Rule cannot be compiled: {exc}")
+    return rule_dict, compiled.cql
+
+
 class _CQLDataReqRequest(BaseModel):
     cql: str = Field(..., description="Full CQL library text")
 
@@ -255,10 +304,21 @@ class VisualBuilderService:
     async def create_visual_service(self, *, config: VisualServiceConfigCreate, current_user: User):
         """Create a new visual CDS service configuration (moved verbatim from the router)."""
         try:
-            cql_mode = is_cql_service_type(config.service_type)
-            conditions_as_dicts = [c.dict() if hasattr(c, 'dict') else c for c in config.conditions]
+            cql_mode = runs_on_cql(config.service_type)
+            rule_mode = is_rule_service_type(config.service_type)
+            conditions_as_dicts: Any = (
+                config.conditions if isinstance(config.conditions, dict)
+                else [c.dict() if hasattr(c, 'dict') else c for c in config.conditions]
+            )
+            cql_source = config.cql_source
 
-            if cql_mode:
+            if rule_mode:
+                conditions_as_dicts, cql_source = compile_rule_document(
+                    config.conditions, config.card_config, service_id=config.service_id, hook_type=config.hook_type,
+                    valueset_codes=await valueset_codes_for_rule(config.conditions, self.db),
+                )
+                await _validate_cql_valueset_urls(cql_source, self.db)
+            elif cql_mode:
                 # CQL path: cql_source is required, condition tree must be empty.
                 if not config.cql_source or not config.cql_source.strip():
                     raise HTTPException(
@@ -297,7 +357,7 @@ class VisualBuilderService:
                 card_config=config.card_config.dict() if hasattr(config.card_config, 'dict') else config.card_config,
                 display_config=config.display_config.dict() if hasattr(config.display_config, 'dict') else config.display_config,
                 prefetch_config=config.prefetch_config,
-                cql_source=config.cql_source if cql_mode else None,
+                cql_source=cql_source if cql_mode else None,
                 status='DRAFT',
                 created_by=config.created_by
             )
@@ -317,7 +377,7 @@ class VisualBuilderService:
                         name=config.name,
                         description=config.description,
                         hook_type=config.hook_type,
-                        cql_source=config.cql_source,
+                        cql_source=cql_source,
                         card_config=visual_service.card_config,
                         prefetch_config=config.prefetch_config,
                         visual_service_db_id=visual_service.id,
@@ -500,7 +560,10 @@ class VisualBuilderService:
                 service.hook_type = update.hook_type
                 needs_cql_rematerialize = True  # PlanDefinition.action.trigger
 
-            if update.conditions is not None and not is_cql_service_type(service.service_type):
+            if update.conditions is not None and is_rule_service_type(service.service_type):
+                service.conditions = update.conditions  # compiled below, once the card is known
+                needs_cql_rematerialize = True
+            elif update.conditions is not None and not runs_on_cql(service.service_type):
                 # Visual path only — CQL services don't use the condition tree.
                 conditions_as_dicts = [c.dict() if hasattr(c, 'dict') else c for c in update.conditions]
                 is_valid, errors = validate_condition_structure(conditions_as_dicts)
@@ -544,8 +607,17 @@ class VisualBuilderService:
             if update.status is not None:
                 service.status = update.status
 
-            # Re-upload Library + re-PUT PlanDefinition for CQL services.
-            if needs_cql_rematerialize and is_cql_service_type(service.service_type) and service.cql_source:
+            # Rule documents compile to CQL on every save; the card text is
+            # part of the CQL (CardSummary/CardDetail), so a card edit recompiles too.
+            if is_rule_service_type(service.service_type) and needs_cql_rematerialize:
+                service.conditions, service.cql_source = compile_rule_document(
+                    service.conditions, service.card_config, service_id=service.service_id, hook_type=service.hook_type,
+                    valueset_codes=await valueset_codes_for_rule(service.conditions, self.db),
+                )
+                await _validate_cql_valueset_urls(service.cql_source, self.db)
+
+            # Re-upload Library + re-PUT PlanDefinition for CQL-executed services.
+            if needs_cql_rematerialize and runs_on_cql(service.service_type) and service.cql_source:
                 try:
                     artifacts = await materialize_cql_service(
                         service_id=service.service_id,
@@ -698,8 +770,8 @@ class VisualBuilderService:
             cards = []
 
             try:
-                if is_cql_service_type(service.service_type):
-                    # CQL services run through the bridge — same path the dispatcher uses.
+                if runs_on_cql(service.service_type):
+                    # CQL-executed services run through the bridge — same path the dispatcher uses.
                     if not service.plan_definition_canonical_url:
                         raise RuntimeError(
                             "CQL service has no PlanDefinition URL — re-save the draft to materialize it."
@@ -820,7 +892,7 @@ class VisualBuilderService:
                     detail=f"Visual service '{service_id}' not found"
                 )
 
-            cql_mode = is_cql_service_type(service.service_type)
+            cql_mode = runs_on_cql(service.service_type)
             previous_library_url = service.library_canonical_url
 
             if cql_mode:
@@ -1128,6 +1200,9 @@ class VisualBuilderService:
         issues: List[str] = []
         if is_rule_document(body.conditions):
             rule_dict = body.conditions
+            if body.card_config:
+                from .rule_legacy import _card as card_from_config
+                rule_dict = {**rule_dict, "card": card_from_config(body.card_config)}
         else:
             conversion = from_condition_tree(body.conditions, body.card_config)
             issues.extend(conversion.issues)
@@ -1136,7 +1211,10 @@ class VisualBuilderService:
             return _RuleCompileResponse(ok=False, issues=issues or ["nothing to compile"])
         try:
             rule = RuleDocument.model_validate(rule_dict)
-            compiled = compile_rule(rule, service_id=body.service_id or "preview", hook_type=body.hook_type)
+            compiled = compile_rule(
+                rule, service_id=body.service_id or "preview", hook_type=body.hook_type,
+                valueset_codes=await valueset_codes_for_rule(rule_dict, self.db),
+            )
         except (ValidationError, ValueError) as exc:
             issues.append(str(exc))
             return _RuleCompileResponse(ok=False, rule=rule_dict, issues=issues)
@@ -1159,10 +1237,10 @@ class VisualBuilderService:
         if not service:
             raise HTTPException(status_code=404, detail=f"Service '{service_id}' not found")
 
-        if not is_cql_service_type(service.service_type):
+        if not runs_on_cql(service.service_type):
             raise HTTPException(
                 status_code=400,
-                detail="FHIR preview is only available for cql-based services",
+                detail="FHIR preview is only available for cql-based and rule-based services",
             )
 
         cql = service.cql_source or ""

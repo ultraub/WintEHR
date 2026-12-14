@@ -22,7 +22,7 @@ from sqlalchemy import select
 
 from services.hapi_fhir_client import FHIRClientError, HAPIFHIRClient
 
-from .visual_service_config import VisualServiceConfig, is_cql_service_type
+from .visual_service_config import VisualServiceConfig, runs_on_cql
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +60,8 @@ async def reconcile_visual_services(db, hapi: HAPIFHIRClient) -> List[str]:
 
     fixed: List[str] = []
     for service in rows:
-        if is_cql_service_type(service.service_type):
-            continue  # CQL rows own a PlanDefinition from their save step
+        if runs_on_cql(service.service_type):
+            continue  # CQL-executed rows own a PlanDefinition from their save step
         if not is_evaluable_condition_tree(service.conditions):
             # The pre-Dec-2026 seed wrote `{"field": ...}` rows no evaluator
             # reads. Listing them would show six "Active" services that can

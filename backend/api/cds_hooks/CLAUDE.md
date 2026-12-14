@@ -25,14 +25,18 @@ extension:
 |---|---|---|
 | (none, in-registry) | in-process `CDSService` | built-in Python |
 | `"external"` | `RemoteServiceProvider` | HTTP POST to a remote CDS service |
-| `"visual-builder"` + `service_type='cql-based'` | `CQLBackedServiceProvider` | CQL → HAPI `$apply` (see below) |
+| `"visual-builder"` + `service_type` in `cql-based`, `rule-based` | `CQLBackedServiceProvider` | CQL → HAPI `$apply` (see below) |
 | `"visual-builder"` + other `service_type` | `VisualServiceProvider` | visual condition tree |
 | `"built-in"` (in HAPI, not registry) | `LocalServiceProvider` | legacy fallback |
 
 The CQL vs. visual fork is decided by `VisualServiceConfig.service_type`
-(a DB column, not a PlanDefinition extension) via `is_cql_service_type()` —
-both share `service-origin="visual-builder"` so discovery, audit, and feedback
-flows are identical.
+(a DB column, not a PlanDefinition extension) via `runs_on_cql()` in
+`api/cds_studio/visual_service_config.py` — `rule-based` rows hold a rule
+document in `conditions` that the save step compiles into `cql_source`
+(`api/cds_studio/rule_compiler.py`), so at hook time they are CQL services.
+`is_cql_service_type()` is narrower: "authored as CQL text". All share
+`service-origin="visual-builder"` so discovery, audit, and feedback flows
+are identical.
 
 Providers live in `providers/` (`__init__.py` exports `BaseServiceProvider`,
 `LocalServiceProvider`, `RemoteServiceProvider`, `CQLBackedServiceProvider`).
@@ -217,7 +221,7 @@ Audit tab, `api/command_center/audit.py`.)
 | CQL edit not taking effect after save | ELM cache keyed by Library name — `cql_dev_helper.py` should produce a fresh `Draft*` id; check the upload actually ran |
 | ValueSet code change not reflected | CR expansion cache — confirm `POST /admin/cr/flush-caches` fired (HAPI overlay deployed? `HAPI_ADMIN_TOKEN` set?) |
 | `$apply` returns no cards | `request_orchestration_to_cards` found no `RequestGroup`, or actions lacked title/description |
-| CQL service dispatched to wrong provider | `VisualServiceConfig.service_type` — `is_cql_service_type()` decides CQL vs. visual |
+| CQL or rule service dispatched to wrong provider | `VisualServiceConfig.service_type` — `runs_on_cql()` decides bridge vs. visual |
 | Orphan `Draft-*` libraries piling up in HAPI | run `scripts/active/expunge_dev_libraries.py` |
 
 ## See also

@@ -53,6 +53,8 @@ import ConditionBuilder from '../builders/ConditionBuilder';
 import CardDesigner from '../builders/CardDesigner';
 import CQLEditor from '../builders/CQLEditor';
 import RuleCQLPreview from '../builders/RuleCQLPreview';
+import RuleBuilder from '../builders/RuleBuilder';
+import { cardPlaceholders, emptyRule, isRuleDocument, validateRule } from '../builders/ruleModel';
 import PrefetchEditor from '../builders/PrefetchEditor';
 import CardPreviewPanel from '../preview/CardPreviewPanel';
 import ServiceTester from '../testing/ServiceTester';
@@ -71,6 +73,8 @@ import {
 
 
 const CQL_SERVICE_TYPE = 'cql-based';
+const RULE_SERVICE_TYPE = 'rule-based';
+const emptyTree = () => [{ type: 'group', operator: 'AND', conditions: [] }];
 
 // The CQL editor reports every keystroke; wait this long before listing the
 // ValueSet catalog to resolve the `valueset` declarations (valueSetReferences.js).
@@ -106,16 +110,12 @@ const buildEmptyServiceConfig = (createdBy) => ({
   service_id: '',
   name: '',
   description: '',
-  service_type: 'condition-based',
+  service_type: RULE_SERVICE_TYPE,
   category: 'preventive-care',
   hook_type: 'patient-view',
-  conditions: [
-    {
-      type: 'group',
-      operator: 'AND',
-      conditions: []
-    }
-  ],
+  // Rule document for rule-based services; a `[group]` tree for the legacy
+  // visual type. `changeServiceType` swaps the shape when the type changes.
+  conditions: emptyRule(),
   // CQL services store their logic here instead of in `conditions`. The
   // backend dispatcher reads `service_type` to decide which path runs.
   cql_source: '',
@@ -171,6 +171,19 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
   };
 
   const isCQLService = serviceConfig.service_type === CQL_SERVICE_TYPE;
+  const isRuleService = serviceConfig.service_type === RULE_SERVICE_TYPE;
+
+  // The logic field's shape follows the type: rule document for rule-based,
+  // `[group]` tree for the legacy visual type. Switching keeps whatever
+  // already fits and starts the other shape empty.
+  const changeServiceType = (service_type) => {
+    setServiceConfig((prev) => {
+      let { conditions } = prev;
+      if (service_type === RULE_SERVICE_TYPE && !isRuleDocument(conditions)) conditions = emptyRule();
+      if (service_type !== RULE_SERVICE_TYPE && service_type !== CQL_SERVICE_TYPE && isRuleDocument(conditions)) conditions = emptyTree();
+      return { ...prev, service_type, conditions };
+    });
+  };
 
   // "Open in CQL editor" on the Show CQL panel: the compiled text becomes the
   // service's source and the service switches to cql-based. One-way: the
@@ -273,7 +286,7 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
           service_type: svc.service_type || 'condition-based',
           category: svc.category || 'preventive-care',
           hook_type: svc.hook_type || 'patient-view',
-          conditions: svc.conditions || [{ type: 'group', operator: 'AND', conditions: [] }],
+          conditions: svc.conditions && (isRuleDocument(svc.conditions) || svc.conditions.length) ? svc.conditions : (svc.service_type === RULE_SERVICE_TYPE ? emptyRule() : emptyTree()),
           cql_source: svc.cql_source || '',
           card: svc.card_config || {
             summary: '',
@@ -386,7 +399,10 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
               error: 'Your CQL must define Applicability — a Boolean expression that decides when the card fires.',
             };
           }
-        } else if (serviceConfig.conditions.length === 0) {
+        } else if (isRuleService) {
+          const problems = validateRule(serviceConfig.conditions);
+          if (problems.length > 0) return { valid: false, error: problems[0] };
+        } else if (!Array.isArray(serviceConfig.conditions) || serviceConfig.conditions.length === 0) {
           return { valid: false, error: 'At least one condition is required' };
         }
         break;
@@ -639,7 +655,7 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
             <InputLabel>Service Type</InputLabel>
             <Select
               value={serviceConfig.service_type}
-              onChange={(e) => setServiceConfig({ ...serviceConfig, service_type: e.target.value })}
+              onChange={(e) => changeServiceType(e.target.value)}
               label="Service Type"
             >
               {/* Use the service type's `id` (kebab-case) as the value so it
@@ -734,6 +750,32 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
       );
     }
 
+    if (isRuleService) {
+      return (
+        <Box>
+          <Typography variant="h6" gutterBottom>
+            Build the rule
+          </Typography>
+          <Typography variant="body2" color="text.secondary" paragraph>
+            Name the clinical events the rule looks at, pick the values it needs, and say when it fires.
+            The rule compiles to CQL (shown below) and the FHIR server evaluates it when the hook fires.
+          </Typography>
+          <RuleBuilder
+            rule={serviceConfig.conditions}
+            hookType={serviceConfig.hook_type}
+            onChange={(conditions) => setServiceConfig((prev) => ({ ...prev, conditions }))}
+          />
+          <RuleCQLPreview
+            conditions={serviceConfig.conditions}
+            cardConfig={serviceConfig.card}
+            serviceId={serviceConfig.service_id}
+            hookType={serviceConfig.hook_type}
+            onEject={ejectToCQL}
+          />
+        </Box>
+      );
+    }
+
     return (
       <Box>
         <Typography variant="h6" gutterBottom>
@@ -777,6 +819,18 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
             cqlOverrides={cqlCardOverrides}
             onJumpToCQL={() => setActiveStep(1)}
           />
+          {isRuleService && cardPlaceholders(serviceConfig.conditions).length > 0 && (
+            <Alert severity="info" variant="outlined" sx={{ mt: 2 }} data-testid="card-placeholders">
+              <Typography variant="body2" gutterBottom>
+                Named values can go into the summary and detail text; they are filled in per patient:
+              </Typography>
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                {cardPlaceholders(serviceConfig.conditions).map((ph) => (
+                  <Chip key={ph} size="small" label={ph} onClick={() => setServiceConfig((prev) => ({ ...prev, card: { ...prev.card, detail: `${prev.card.detail || ''}${prev.card.detail ? ' ' : ''}${ph}` } }))} />
+                ))}
+              </Stack>
+            </Alert>
+          )}
         </Grid>
 
         <Grid item xs={12} md={5}>
@@ -859,7 +913,9 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
             <Typography variant="body2">
               {isCQLService
                 ? `CQL (${(serviceConfig.cql_source || '').split('\n').length} lines)`
-                : `${serviceConfig.conditions.length} condition(s)`}
+                : isRuleService
+                  ? `Rule: ${Object.keys(serviceConfig.conditions.sets || {}).length} set(s), ${Object.keys(serviceConfig.conditions.named || {}).length} named value(s)`
+                  : `${serviceConfig.conditions.length} condition(s)`}
             </Typography>
           </Grid>
           <Grid item xs={12} sm={4}>
