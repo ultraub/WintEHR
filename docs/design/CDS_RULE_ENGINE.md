@@ -302,22 +302,32 @@ Consequences for the compiler:
    Encounter, `authoredOn` for MedicationRequest, `onset` for Condition,
    `performed` for Procedure, `occurrence` for Immunization). Never
    `during` / `in` on a retrieve alias; the golden tests pin this.
-2. Status cannot be a search filter in CQL. For medication sets the
-   builder should default to a window ("ordered in the last 2 years") so
-   the compare is bounded; "active, any time" stays available but the
-   Test step shows the cost. Follow-up measurements: HAPI's
-   `default_page_size` is 20 here, so a 539-order retrieve is 27 round
-   trips; raising it for CR retrievals (HAPI restart, ~2 min) may remove
-   most of this, and a newer HAPI may fix the date-range search.
+2. Status cannot be a search filter in CQL, so an unfiltered retrieve
+   pages through every match and the cost was HAPI's page size, not the
+   filter. Measured on wintehrdev with the compiled seeds (10 oldest
+   patients, warm):
+
+   | Seed | page size 20 | page size 200 | Python path |
+   |---|---|---|---|
+   | hypertension-followup (`[Encounter]` + window) | 688 ms | 363 ms | 176–331 ms |
+   | elderly-medication-safety (`[MedicationRequest]` + status) | 704 ms | 280 ms | 228–268 ms |
+   | a1c-poor-control (`[Observation: A1c]` + status + sort) | 659 ms | 200 ms | 211–220 ms |
+   | diabetes-screening (`[Observation: A1c]` + window) | 387 ms | 177 ms | 163–243 ms |
+
+   `hapi.fhir.default_page_size` is now 200 in `docker-compose.yml`. With
+   it the compiled path is in the same band as the Python evaluator, so
+   the builder does not need to force a window on medication sets; a
+   window stays a clinical choice, and the Test step still reports the
+   measured time. A newer HAPI may also fix the date-range search (above).
 3. Cold compiles after deploy: warm the Library with one `$evaluate`
    as the last deploy step (also the smoke test from "Agreement").
-4. `order-select` fires per keystroke in the composer; code-filtered sets
-   are in the 70 ms band, windowed sets in the 400–650 ms band. The
-   builder's Test step reports the measured time so the author sees it.
+4. `order-select` fires per keystroke in the composer; with page size
+   200 every seed is in the 180–360 ms band. The builder's Test step
+   reports the measured time so the author sees it.
 
 **Verdict.** Option B stands. Nothing found needs a second engine. The
-costs (silent errors, the date-range trap, unbounded retrieves) are
-compiler and deploy-step rules, listed above; the 3× latency gap on
-windowed rules against the Python path is the price of one engine and the
-first thing phase 3 measures again before the Python evaluator retires.
+costs (silent errors, the date-range trap) are compiler and deploy-step
+rules, listed above; the latency gap on unbounded retrieves was HAPI's
+page size and is closed by the compose change in item 2. Phase 3
+re-measures on the migrated seeds before the Python evaluator retires.
 Fixtures removed; the box is clean.

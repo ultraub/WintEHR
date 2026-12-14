@@ -91,7 +91,13 @@ x-hapi-fhir-common: &hapi-fhir-common
     # enough that the cache hit isn't worth the staleness; correctness
     # wins. (See backend/tests/integration/test_cr_cache_flush.py.)
     hapi.fhir.reuse_cached_search_results_millis: 0
-    hapi.fhir.default_page_size: 20
+    # 200, not HAPI's 20: CQL retrieves page through every match and the
+    # bridge pays one round trip per page. Measured on wintehrdev with the
+    # compiled seeds (docs/design/CDS_RULE_ENGINE.md §8): 20 → 200 took the
+    # unbounded medication and encounter rules from ~700 ms to ~300 ms, the
+    # same band as the Python evaluator. Searches that pass _count are
+    # unaffected; max_page_size still caps what a client may ask for.
+    hapi.fhir.default_page_size: 200
     hapi.fhir.max_page_size: 500
     hapi.fhir.cdshooks.enabled: true
     hapi.fhir.cr.enabled: true
