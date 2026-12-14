@@ -8,6 +8,7 @@ index is intentionally HAPI-independent.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 import sys
@@ -211,3 +212,31 @@ async def test_search_multi_runs_concurrently(built_db: Path):
     # in conditions.
     assert {r["code"] for r in results["medications"]} == {"1551291", "29046"}
     assert results["conditions_icd10"] == []
+
+
+@pytest.mark.asyncio
+async def test_concurrent_searches_do_not_share_a_connection(built_db: Path):
+    """B28: one sqlite3 connection driven from two `to_thread` workers
+    interleaves cursors, so a search returns another search's rows, a short
+    list, or raises "not enough values to unpack". 40 concurrent
+    `search_multi` calls, 20 rounds, every answer must be the full one."""
+    idx = LocalTerminologyIndex(str(built_db))
+    try:
+        for _ in range(20):
+            answers = await asyncio.gather(
+                *[idx.search_multi(["medications", "conditions_icd10"], "lisinopril", count=10) for _ in range(40)]
+            )
+            for res in answers:
+                assert {r["code"] for r in res["medications"]} == {"1551291", "29046"}
+                assert res["conditions_icd10"] == []
+    finally:
+        idx.close()
+
+
+def test_close_then_reuse_opens_a_fresh_connection(built_db: Path):
+    idx = LocalTerminologyIndex(str(built_db))
+    first = idx._connect()
+    idx.close()
+    second = idx._connect()
+    assert second is not None and second is not first
+    idx.close()
