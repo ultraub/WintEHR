@@ -1075,8 +1075,11 @@ const CDSPresentation = ({
     );
   }
 
-  // Modal mode - Hard-stop blocking modal with acknowledgment
+  // Modal mode - Hard-stop blocking modal with acknowledgment. The dialog
+  // takes its severity from the cards in it: a warning card configured as a
+  // hard stop used to be announced as "Critical".
   if (mode === PRESENTATION_MODES.MODAL) {
+    const hardStopIsCritical = visibleAlerts.some((a) => a.indicator === 'critical');
     const handleAcknowledge = (alert) => {
       const alertId = `${alert.serviceId}-${alert.summary}`;
       
@@ -1135,15 +1138,17 @@ const CDSPresentation = ({
           fullWidth
           disableEscapeKeyDown // Prevent ESC key closing
         >
-          <DialogTitle sx={{ bgcolor: 'error.main', color: 'white' }}>
+          <DialogTitle sx={{ bgcolor: hardStopIsCritical ? 'error.main' : 'warning.main', color: 'white' }}>
             <Stack direction="row" alignItems="center" spacing={1}>
               <ErrorIcon />
-              <Typography variant="h6">Critical Alert - Action Required</Typography>
+              <Typography variant="h6">{hardStopIsCritical ? 'Critical alert — action required' : 'Alert — acknowledgment required'}</Typography>
             </Stack>
           </DialogTitle>
           <DialogContent>
-            <Alert severity="error" sx={{ mb: 2 }}>
-              This is a critical alert that requires your immediate attention before continuing.
+            <Alert severity={hardStopIsCritical ? 'error' : 'warning'} sx={{ mb: 2 }}>
+              {hardStopIsCritical
+                ? 'This is a critical alert that requires your immediate attention before continuing.'
+                : 'This service is configured as a hard stop: acknowledge each alert to continue.'}
             </Alert>
             <Stack spacing={2}>
               {visibleAlerts.map((alert, index) => {

@@ -435,6 +435,34 @@ async def load_visual_config(db, service_id: str, plan_definition: Dict[str, Any
     return result.scalar_one_or_none()
 
 
+def display_behavior_from_config(display_cfg: Any) -> Optional[Dict[str, Any]]:
+    """The chart's displayBehavior for a Studio service's `display_config`.
+
+    The wizard stores a flat `DisplayConfiguration` (presentationMode,
+    acknowledgmentRequired, reasonRequired, overrideReasons, allowSnooze,
+    snoozeDurations, ...). `CDSHooksContext.decorateCard` reads a nested
+    shape: `defaultMode`, `acknowledgment.required` / `.reasonRequired`,
+    `snooze.enabled`. Until Dec 2026 only the mode crossed over, so "Require
+    acknowledgment" and snooze set in the Studio never reached the chart.
+    """
+    if not isinstance(display_cfg, dict) or not display_cfg.get("presentationMode"):
+        return None
+    return {
+        "defaultMode": display_cfg["presentationMode"],
+        "acknowledgment": {
+            "required": bool(display_cfg.get("acknowledgmentRequired")),
+            "reasonRequired": bool(display_cfg.get("reasonRequired")),
+            "reasons": list(display_cfg.get("overrideReasons") or []),
+        },
+        "snooze": {
+            "enabled": bool(display_cfg.get("allowSnooze")),
+            "durations": list(display_cfg.get("snoozeDurations") or []),
+        },
+        "autoHide": bool(display_cfg.get("autoHide")),
+        "hideDelay": display_cfg.get("hideDelay"),
+    }
+
+
 class CDSHooksService:
     """CDS Hooks operations: discovery, execution, feedback, service CRUD."""
 
@@ -1344,12 +1372,7 @@ class CDSHooksService:
 
             vresult = await self.db.execute(vquery)
             for v in vresult.scalars().all():
-                display_cfg = v.display_config or {}
-                presentation = (display_cfg.get("presentationMode")
-                                if isinstance(display_cfg, dict) else None)
-                display_behavior = (
-                    {"defaultMode": presentation} if presentation else None
-                )
+                display_behavior = display_behavior_from_config(v.display_config)
                 try:
                     hook_enum = HookType(v.hook_type)
                 except ValueError:
