@@ -1063,7 +1063,7 @@ class CDSStudioService:
         new version and can be undone the same way. Visual rules take effect
         immediately (the provider reads the row per hook call). A deployed
         CQL rule is re-materialised at the new version so HAPI evaluates the
-        restored CQL; its draft Library is left for the next edit to replace.
+        restored CQL and the Library it replaced is deleted.
         """
         if not self.db:
             return {"success": False, "error": "Database not available"}
@@ -1106,11 +1106,12 @@ class CDSStudioService:
 
             svc = (await self.db.execute(sa_text(
                 """SELECT id, version, status, service_type, name, description, hook_type,
-                          cql_source, card_config, prefetch_config
+                          cql_source, card_config, prefetch_config, library_canonical_url
                    FROM cds_visual_builder.service_configs
                    WHERE service_id = :sid"""
             ), {"sid": service_id})).fetchone()
             new_version = str(svc[1]) if svc else str(target)
+            previous_library_url = svc[10] if svc else None
 
             redeployed = False
             if svc and svc[2] == "ACTIVE" and svc[3] == "cql-based" and svc[7]:
@@ -1134,6 +1135,14 @@ class CDSStudioService:
                 ), {"lib": artifacts.library_canonical_url, "pd": artifacts.plan_definition_canonical_url, "sid": service_id})
                 await self.db.commit()
                 redeployed = True
+                # The Library the row pointed at before (the last edit's draft,
+                # or the previous stable one) is orphaned now (B26).
+                if previous_library_url and previous_library_url != artifacts.library_canonical_url:
+                    old_id = previous_library_url.rsplit("/", 1)[-1].split("|", 1)[0]
+                    try:
+                        await self.hapi_client.delete("Library", old_id)
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("Could not delete superseded Library/%s: %s", old_id, exc)
 
             logger.info(f"Rolled back {service_id} to version {target}, now at version {new_version}")
             return {
