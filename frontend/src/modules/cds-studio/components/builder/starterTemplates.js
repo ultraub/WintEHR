@@ -29,14 +29,20 @@ const condition = (dataSource, operator, value, catalogSelection = null) => ({
 });
 
 // Rule-document template (rule_version 2): the shape the Rule Builder edits.
-// lisinopril (RxNorm 29046) and potassium (LOINC 2823-3) are both in the
-// Synthea demo data, so the rule fires for real patients.
+// Synthea orders lisinopril as the 10 mg tablet (RxNorm 314076, 53 active
+// orders on the demo data); the ingredient code 29046 is listed too so the
+// set reads as "lisinopril" in either form. Potassium is LOINC 2823-3.
+// Until the drug-class provider lands (design §7), a set names codes, not
+// a class, so a tablet strength Synthea does not use would be missed.
 const ACE_INHIBITOR_POTASSIUM_RULE = {
   rule_version: 2,
   sets: {
     'ACE inhibitor orders': {
       kind: 'MedicationRequest',
-      codes: { codes: [{ system: 'http://www.nlm.nih.gov/research/umls/rxnorm', code: '29046', display: 'lisinopril' }] },
+      codes: { codes: [
+        { system: 'http://www.nlm.nih.gov/research/umls/rxnorm', code: '314076', display: 'lisinopril 10 MG Oral Tablet' },
+        { system: 'http://www.nlm.nih.gov/research/umls/rxnorm', code: '29046', display: 'lisinopril' }
+      ] },
       status: ['active'],
       window: null
     },
