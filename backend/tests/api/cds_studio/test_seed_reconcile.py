@@ -10,7 +10,18 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from api.cds_studio import seed_reconcile
 from api.cds_studio.seed_reconcile import is_evaluable_condition_tree, reconcile_visual_services
+
+
+@pytest.fixture(autouse=True)
+def _only_the_plan_definition_stage(monkeypatch):
+    """These tests cover the last reconcile stage (a `vb-*` PlanDefinition for
+    a row the Python evaluator still runs). The two earlier stages, migrating
+    condition trees to rule documents and materialising rule rows, have their
+    own tests in test_rule_based_services.py."""
+    monkeypatch.setattr(seed_reconcile, "migrate_legacy_condition_trees", AsyncMock(return_value=[]))
+    monkeypatch.setattr(seed_reconcile, "materialize_rule_services", AsyncMock(return_value=[]))
 from api.cds_studio.visual_builder_service import build_visual_plan_definition
 from services.hapi_fhir_client import FHIRClientError
 

@@ -67,6 +67,14 @@ class CDSStudioAPI {
   }
 
   /**
+   * Which of the first `limit` demo patients would get the card. Rule-based
+   * and cql-based services only (Library/$evaluate per patient, sequential).
+   */
+  async previewCohort(serviceId, { limit = 20 } = {}) {
+    return request('post', `/api/cds-visual-builder/services/${serviceId}/cohort`, { limit }, 'Failed to preview the cohort');
+  }
+
+  /**
    * Service Metrics Operations
    */
 

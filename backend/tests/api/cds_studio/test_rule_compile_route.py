@@ -18,7 +18,7 @@ def _service():
 async def test_legacy_tree_compiles_without_touching_hapi():
     res = await _service().compile_rule_preview(body=_RuleCompileRequest(service_id="beers-check", conditions=TREE, card_config={"summary": "Check Beers"}))
     assert res.ok and res.library_name == "BeersCheck" and res.issues == [] and res.hapi_issues == []
-    assert "define Applicability: AgeInYears() >= 65" in res.cql
+    assert "define \"Check 1\": AgeInYears() >= 65" in res.cql
     assert "define CardSummary: 'Check Beers'" in res.cql
     assert res.rule["rule_version"] == 2
 

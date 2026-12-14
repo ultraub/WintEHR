@@ -20,6 +20,8 @@ from api.cds_hooks.external_service_models import (
 )
 
 from .visual_service_config import (
+    CohortPreviewRequest,
+    CohortPreviewResponse,
     ServiceAnalytics,
     ServiceStatus,
     ServiceType,
@@ -111,6 +113,17 @@ async def delete_visual_service(
 ):
     """Delete a visual CDS service configuration"""
     return await service.delete_visual_service(service_id=service_id, current_user=current_user)
+
+
+@router.post("/services/{service_id}/cohort", response_model=CohortPreviewResponse)
+async def preview_cohort(
+    service_id: str,
+    body: CohortPreviewRequest,
+    current_user: User = Depends(get_current_user_or_demo),
+    service: VisualBuilderService = Depends(get_visual_builder_service),
+):
+    """Evaluate the rule for the first N demo patients and list who would get the card."""
+    return await service.preview_cohort(service_id=service_id, limit=body.limit, current_user=current_user)
 
 
 @router.post("/services/{service_id}/test", response_model=ServiceTestResponse)

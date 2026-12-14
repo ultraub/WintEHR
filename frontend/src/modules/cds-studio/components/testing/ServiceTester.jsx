@@ -42,6 +42,10 @@ import {
 
 import CDSCard from '../../../../components/clinical/cds/CDSCard';
 import axios from 'axios';
+import cdsStudioApi from '../../services/cdsStudioApi';
+import { isRuleDocument, rootChecks } from '../builders/ruleModel';
+import RuleExplanation from './RuleExplanation';
+import CohortPreview from './CohortPreview';
 
 /**
  * Service Tester Component
@@ -57,6 +61,22 @@ const ServiceTester = ({ serviceId, serviceName, serviceConfig }) => {
   const [error, setError] = useState(null);
 
   const [additionalContext, setAdditionalContext] = useState('{}');
+  const [cohort, setCohort] = useState(null);
+  const [cohortLoading, setCohortLoading] = useState(false);
+  const runsOnCql = ['rule-based', 'cql-based'].includes(serviceConfig?.service_type);
+  const checkLabels = isRuleDocument(serviceConfig?.conditions) ? rootChecks(serviceConfig.conditions) : [];
+
+  const handleCohortPreview = async () => {
+    setCohortLoading(true);
+    setError(null);
+    try {
+      setCohort(await cdsStudioApi.previewCohort(serviceId, { limit: 20 }));
+    } catch (err) {
+      setError(err.message || 'Failed to preview the cohort');
+    } finally {
+      setCohortLoading(false);
+    }
+  };
 
   // Search for patients
   const handlePatientSearch = async (searchTerm) => {
@@ -239,6 +259,16 @@ const ServiceTester = ({ serviceId, serviceName, serviceConfig }) => {
         </Button>
       </Box>
 
+      {/* Cohort preview: who among the demo patients would get the card */}
+      {runsOnCql && (
+        <CohortPreview
+          cohort={cohort}
+          loading={cohortLoading}
+          onRun={handleCohortPreview}
+          onPick={(row) => setSelectedPatient({ id: row.patient_id, name: row.name || row.patient_id, birthDate: row.birth_date, gender: row.gender })}
+        />
+      )}
+
       {/* Error Display */}
       {error && (
         <Alert severity="error" sx={{ mb: 3 }} onClose={() => setError(null)}>
@@ -338,6 +368,11 @@ const ServiceTester = ({ serviceId, serviceName, serviceConfig }) => {
                 ))}
               </ul>
             </Alert>
+          )}
+
+          {/* Why: every define of the rule for this patient */}
+          {testResults.explanation && (
+            <RuleExplanation explanation={testResults.explanation} checkLabels={checkLabels} />
           )}
 
           {/* Generated Cards */}

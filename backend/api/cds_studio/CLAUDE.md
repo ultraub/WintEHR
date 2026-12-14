@@ -65,11 +65,27 @@ removed with the Code Builder, which stored Python nothing could import.)
 Deploy of a visual service PUTs a discovery-only `PlanDefinition/vb-{service_id}`
 (`build_visual_plan_definition()`); the registry and the CDS Hooks discovery
 document are built from HAPI PlanDefinitions, so a row without one is invisible.
-`seed_reconcile.py` (started from `main.py`) creates it for ACTIVE rows that
-never went through deploy — the examples in `postgres-init/07_cds_visual_builder_seed.sql`,
-which mirror the wizard's starter templates
-(`frontend/src/modules/cds-studio/components/builder/starterTemplates.js`;
-`tests/api/cds_studio/test_seed_sql_shape.py` pins the two together).
+`seed_reconcile.py` (started from `main.py`) runs three stages at start-up:
+1. `migrate_legacy_condition_trees`: every `condition-based` row whose tree
+   `rule_legacy.from_condition_tree` can express becomes `rule-based`
+   (document in `conditions`, CQL in `cql_source`); the rest stay on the
+   Python evaluator and are logged with the reason.
+2. `materialize_rule_services`: every ACTIVE `rule-based` row with no Library
+   (seeded or just migrated) gets its stable Library + PlanDefinition and its
+   old `vb-*` PlanDefinition deleted. The seeds in
+   `postgres-init/07_cds_visual_builder_seed.sql` are rule documents generated
+   from the wizard's starter templates
+   (`frontend/src/modules/cds-studio/components/builder/starterTemplates.js`;
+   `tests/api/cds_studio/test_seed_sql_shape.py` pins the two together).
+3. the `vb-*` PlanDefinition for whatever still runs on the Python evaluator.
+
+### Test step, explanation, cohort, deploy smoke test (rule engine phase 3)
+
+| Call | What it does |
+|---|---|
+| `POST /services/{id}/test` | `$apply` for the cards, then `Library/$evaluate` for every define → `explanation` (`sets` with the records found, `named`, `checks` = the root blocks the compiler names `Check 1..n`, `applicability`, `card`); a cql-based service gets flat `defines`. An engine exception that `$apply` hid as "no cards" is an `[evaluation error]` entry in `errors`. |
+| `POST /services/{id}/cohort` `{limit}` | `$evaluate Applicability` for the first N patients, sequentially (a burst drove HAPI into its heap limit on dev); who fires, per-patient ms and errors. |
+| deploy | `_refuse_deploy_if_rule_cannot_evaluate`: `$evaluate` on the draft Library for one sample patient; an `evaluation error` is a 422 and nothing changes. |
 
 ---
 
@@ -210,6 +226,6 @@ left without its HAPI artifacts.
 | CQL edit not taking effect | Draft Library is content-hashed; check the `Draft*` id changed. Deeper ELM-cache notes in `cds_hooks/CLAUDE.md` |
 | ValueSet code change not reflected at runtime | CR expansion cache — confirm `flush_cr_caches()` fired (`HAPI_ADMIN_TOKEN` set, overlay deployed) |
 | `[Resource: "VS"]` retrieve returns empty at runtime | `inline_value_set_retrieves` skipped it — resource type missing from `_RETRIEVE_CODE_FIELD`, or VS had no explicit codes |
-| Test panel: "$apply returned no cards" | `Applicability` evaluated false for that patient — not an error |
+| Test panel: "$apply returned no cards" | `Applicability` evaluated false for that patient — not an error. An `[evaluation error]` entry is the engine throwing; `$apply` hides it, `CQLBridge.evaluate()` reports it |
 | CQL service deployed but not firing | PlanDefinition missing `service-origin`/`hook-type` extensions, or wrong dispatch fork — see `cds_hooks/CLAUDE.md` |
 | Frontend builder call 404s | `/api/cds-visual-builder` vs `/api/cds-studio` stem confusion — see router table above |

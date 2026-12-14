@@ -90,20 +90,158 @@ async def test_update_recompiles_on_rule_or_card_change():
     new_rule = {**RULE, "when": {"exists": "ACEi"}}
     with patch("api.cds_studio.visual_builder_service.materialize_cql_service", AsyncMock(return_value=ARTIFACTS)):
         await svc.update_visual_service(service_id="k-check", update=VisualServiceConfigUpdate(conditions=new_rule), current_user=MagicMock())
-    assert 'define Applicability: exists "ACEi"' in existing.cql_source
+    assert 'define "Check 1": exists "ACEi"' in existing.cql_source and 'define Applicability: "Check 1"' in existing.cql_source
     with pytest.raises(HTTPException) as exc:
         await svc.update_visual_service(service_id="k-check", update=VisualServiceConfigUpdate(cql_source="library X"), current_user=MagicMock())
     assert exc.value.status_code == 400
 
 
 @pytest.mark.asyncio
-async def test_seed_reconcile_leaves_rule_rows_to_their_own_plan_definition():
-    row = MagicMock(service_type="rule-based", service_id="k-check", conditions=RULE, status="ACTIVE")
+async def test_seed_reconcile_leaves_a_materialised_rule_row_alone():
+    row = MagicMock(service_type="rule-based", service_id="k-check", conditions=RULE, status="ACTIVE",
+                    library_canonical_url="http://h/Library/KCheckV101", plan_definition_canonical_url="http://h/PlanDefinition/k-check")
     result = MagicMock(); result.scalars.return_value.all.return_value = [row]
     db = AsyncMock(); db.execute = AsyncMock(return_value=result)
     hapi = AsyncMock()
     assert await reconcile_visual_services(db, hapi) == []
-    hapi.read.assert_not_awaited(); hapi.update.assert_not_awaited()
+    hapi.read.assert_awaited_with("PlanDefinition", "k-check")
+    hapi.update.assert_not_awaited(); db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_seed_reconcile_materialises_a_seeded_rule_row_without_a_library():
+    from api.cds_studio.seed_reconcile import materialize_rule_services
+    row = MagicMock(service_type="rule-based", service_id="k-check", name="K", description=None, hook_type="patient-view",
+                    conditions=dict(RULE), card_config=dict(CARD), prefetch_config=None, id=3, version=1, status="ACTIVE",
+                    cql_source=None, library_canonical_url=None, plan_definition_canonical_url=None)
+    result = MagicMock(); result.scalars.return_value.all.return_value = [row]; result.all.return_value = []
+    db = AsyncMock(); db.execute = AsyncMock(return_value=result)
+    hapi = AsyncMock()
+    with patch("api.cds_studio.cql_artifact_builder.materialize_cql_service", AsyncMock(return_value=ARTIFACTS)) as mat:
+        assert await materialize_rule_services(db, hapi) == ["k-check"]
+    assert row.cql_source.startswith("library KCheck") and row.library_canonical_url == ARTIFACTS.library_canonical_url
+    assert mat.await_args.kwargs["stable"] is True and mat.await_args.kwargs["library_version"] == "1.0.1"
+    db.commit.assert_awaited(); hapi.delete.assert_awaited_with("PlanDefinition", "vb-k-check")
+
+
+@pytest.mark.asyncio
+async def test_seed_reconcile_migrates_a_condition_tree_row_to_a_rule_document():
+    from api.cds_studio.seed_reconcile import migrate_legacy_condition_trees
+    tree = [{"type": "group", "operator": "AND", "conditions": [
+        {"type": "condition", "dataSource": "patient.age", "operator": ">=", "value": 65, "catalogSelection": None},
+        {"type": "condition", "dataSource": "medications", "operator": "exists", "value": None, "catalogSelection": None}]}]
+    row = MagicMock(service_type="condition-based", service_id="elderly", hook_type="patient-view", conditions=tree, card_config={"summary": "Review", "indicator": "info"},
+                    library_canonical_url="http://h/Library/x", plan_definition_canonical_url="http://h/PlanDefinition/vb-elderly")
+    bad = MagicMock(service_type="condition-based", service_id="legacy", conditions=[{"field": "x"}], card_config={})
+    result = MagicMock(); result.scalars.return_value.all.return_value = [row, bad]; result.all.return_value = []
+    db = AsyncMock(); db.execute = AsyncMock(return_value=result)
+    assert await migrate_legacy_condition_trees(db) == ["elderly"]
+    assert row.service_type == "rule-based" and row.conditions["rule_version"] == 2
+    assert 'define "Check 1": AgeInYears() >= 65' in row.cql_source
+    assert row.library_canonical_url is None and row.plan_definition_canonical_url is None
+    assert bad.service_type == "condition-based"
+    db.commit.assert_awaited()
+
+
+# ---- explain, cohort, deploy smoke test ---------------------------------------
+
+from api.cds_hooks.cql_bridge import EvaluateResult, parse_evaluate_response, summarize_resource
+
+
+def test_parse_evaluate_response_groups_defines_and_reports_engine_errors():
+    obs = {"resourceType": "Observation", "id": "o1", "code": {"coding": [{"code": "2823-3", "display": "Potassium"}]},
+           "effectiveDateTime": "2024-01-02", "valueQuantity": {"value": 4.1, "unit": "mmol/L"}, "status": "final"}
+    response = {"resourceType": "Parameters", "parameter": [
+        {"name": "Patient", "resource": {"resourceType": "Patient", "id": "p"}},
+        {"name": "Potassium", "resource": obs}, {"name": "Potassium", "resource": dict(obs, id="o2")},
+        {"name": "Latest K Value", "valueQuantity": {"value": 4.1, "unit": "mmol/L"}},
+        {"name": "Check 1", "valueBoolean": True}, {"name": "Applicability", "valueBoolean": False},
+        {"name": "CardSummary", "valueString": "s"}, {"name": "Empty", "valueBoolean": None},
+    ]}
+    values, error = parse_evaluate_response(response)
+    assert error is None
+    assert [r["id"] for r in values["Potassium"]] == ["o1", "o2"]
+    assert values["Potassium"][0] == {"resourceType": "Observation", "id": "o1", "display": "Potassium", "date": "2024-01-02", "value": "4.1 mmol/L", "status": "final"}
+    assert values["Latest K Value"] == {"value": 4.1, "unit": "mmol/L"} and values["Check 1"] is True and values["Applicability"] is False
+    values, error = parse_evaluate_response({"parameter": [{"name": "evaluation error", "resource": {"resourceType": "OperationOutcome", "issue": [{"severity": "error", "diagnostics": "ClassCastException"}]}}]})
+    assert values == {} and error == "ClassCastException"
+    assert summarize_resource({"resourceType": "MedicationRequest", "id": "m", "medicationCodeableConcept": {"text": "lisinopril"}, "authoredOn": "2023-05-01", "status": "active"})["display"] == "lisinopril"
+
+
+def _row(**over):
+    base = dict(service_id="k-check", service_type="rule-based", name="K", description=None, hook_type="patient-view", conditions=dict(RULE),
+                card_config=dict(CARD), prefetch_config=None, cql_source="library KCheck", id=7, version=2, status="DRAFT",
+                library_canonical_url="http://h/Library/DraftKCheck1", plan_definition_canonical_url="http://h/PlanDefinition/k-check")
+    base.update(over)
+    return MagicMock(**base)
+
+
+def _svc_with(row, hapi=None):
+    result = MagicMock(); result.scalar_one_or_none.return_value = row; result.all.return_value = []
+    db = AsyncMock(); db.execute = AsyncMock(return_value=result)
+    return VisualBuilderService(db=db, hapi_client=hapi or AsyncMock())
+
+
+@pytest.mark.asyncio
+async def test_test_step_explains_the_rule_from_every_define():
+    svc = _svc_with(_row())
+    values = {"ACEi": [{"resourceType": "MedicationRequest", "id": "m1", "display": "lisinopril"}], "Potassium": None,
+              "Latest K": None, "Latest K Value": None, "Latest K Date": None,
+              "Check 2": True, "Check 1": True, "Applicability": True, "CardSummary": CARD["summary"], "CardDetail": "d"}
+    bridge = MagicMock(); bridge.evaluate = AsyncMock(return_value=EvaluateResult(values=values, error=None, raw_response={}, elapsed_ms=120.4))
+    out = await svc._explain(svc_row := _row(), bridge, "p1")
+    bridge.evaluate.assert_awaited_with("DraftKCheck1", subject_ref="Patient/p1")
+    assert out["applicability"] is True and out["error"] is None and out["elapsed_ms"] == 120
+    assert out["sets"] == [{"name": "ACEi", "count": 1, "items": values["ACEi"]}, {"name": "Potassium", "count": 0, "items": []}]
+    assert out["named"] == [{"name": "Latest K", "value": None, "quantity": None, "date": None}]
+    assert [c["name"] for c in out["checks"]] == ["Check 1", "Check 2"]
+    assert out["card"] == {"summary": CARD["summary"], "detail": "d"}
+    # a cql-based service: defines ungrouped
+    out = await svc._explain(_row(service_type="cql-based", conditions=[]), bridge, "p1")
+    assert "defines" in out and "sets" not in out
+
+
+@pytest.mark.asyncio
+async def test_cohort_preview_evaluates_each_patient_in_turn():
+    hapi = AsyncMock()
+    hapi.search = AsyncMock(return_value={"entry": [
+        {"resource": {"id": "p1", "name": [{"given": ["Ann"], "family": "A"}], "birthDate": "1950-01-01", "gender": "female"}},
+        {"resource": {"id": "p2", "name": [{"family": "B"}]}},
+        {"resource": {"id": "p3"}}]})
+    svc = _svc_with(_row(), hapi)
+    results = iter([EvaluateResult({"Applicability": True}, None, {}, 90.0), EvaluateResult({"Applicability": False}, None, {}, 80.0), EvaluateResult({}, "boom", {}, 10.0)])
+    with patch("api.cds_studio.visual_builder_service.CQLBridge") as Bridge:
+        Bridge.return_value.evaluate = AsyncMock(side_effect=lambda *a, **k: next(results))
+        out = await svc.preview_cohort(service_id="k-check", limit=3, current_user=MagicMock())
+    hapi.search.assert_awaited_with("Patient", {"_count": 3, "_elements": "id,name,birthDate,gender"})
+    assert (out.evaluated, out.fired, out.errors) == (3, 1, 1)
+    assert out.patients[0] == {"patient_id": "p1", "name": "Ann A", "birth_date": "1950-01-01", "gender": "female", "fired": True, "elapsed_ms": 90, "error": None}
+    assert out.patients[2]["error"] == "boom" and out.patients[2]["fired"] is False
+    with pytest.raises(HTTPException) as exc:
+        await _svc_with(_row(service_type="condition-based")).preview_cohort(service_id="k-check", limit=3, current_user=MagicMock())
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_deploy_is_refused_when_the_rule_cannot_evaluate_and_proceeds_when_it_can():
+    hapi = AsyncMock(); hapi.search = AsyncMock(return_value={"entry": [{"resource": {"id": "p1"}}]})
+    row = _row()
+    svc = _svc_with(row, hapi); svc._delete_superseded_library = AsyncMock()
+    from api.cds_studio.visual_service_config import ServiceDeploymentRequest
+    req = ServiceDeploymentRequest(deployed_by="t", notes=None)
+    with patch("api.cds_studio.visual_builder_service.CQLBridge") as Bridge, \
+         patch("api.cds_studio.visual_builder_service.materialize_cql_service", AsyncMock(return_value=ARTIFACTS)) as mat:
+        Bridge.return_value.evaluate = AsyncMock(return_value=EvaluateResult({}, "ClassCastException in SearchTask", {}, 50.0))
+        with pytest.raises(HTTPException) as exc:
+            await svc.deploy_visual_service(service_id="k-check", deployment=req, current_user=MagicMock())
+        assert exc.value.status_code == 422 and "ClassCastException" in exc.value.detail
+        mat.assert_not_awaited()
+        assert row.status == "DRAFT"
+        Bridge.return_value.evaluate = AsyncMock(return_value=EvaluateResult({"Applicability": False}, None, {}, 50.0))
+        await svc.deploy_visual_service(service_id="k-check", deployment=req, current_user=MagicMock())
+        Bridge.return_value.evaluate.assert_awaited_with("DraftKCheck1", subject_ref="Patient/p1", expressions=["Applicability"])
+        mat.assert_awaited_once()
+    assert row.status == "ACTIVE"
 
 
 @pytest.mark.asyncio
@@ -120,3 +258,41 @@ async def test_create_inlines_a_studio_valueset_for_medication_sets():
     assert 'define "ACEi": [MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "ACEi code" and X.status in { \'active\' }' in row.cql_source
     assert "valueset " not in row.cql_source
     assert row.conditions["sets"]["ACEi"]["codes"] == {"valueset": "http://h/ValueSet/acei"}  # the document keeps the reference
+
+
+@pytest.mark.asyncio
+async def test_test_step_reports_an_engine_error_once_even_when_apply_also_surfaced_it():
+    from api.cds_hooks.cql_bridge import ApplyResult, ValidationIssue
+    from api.cds_studio.visual_service_config import ServiceTestRequest
+    svc = _svc_with(_row())
+    boom = "class CompositeParam cannot be cast to class DateParam"
+    with patch("api.cds_studio.visual_builder_service.CQLBridge") as Bridge:
+        Bridge.return_value.apply = AsyncMock(return_value=ApplyResult(cards=[], warnings=[ValidationIssue("error", f"Condition expression Applicability encountered exception: {boom}")], raw_response={}, elapsed_ms=50.0))
+        Bridge.return_value.evaluate = AsyncMock(return_value=EvaluateResult({}, boom, {}, 40.0))
+        out = await svc.test_visual_service(service_id="k-check", test_request=ServiceTestRequest(patient_id="p1"), current_user=MagicMock(id="u"))
+    assert len(out.errors) == 1 and boom in out.errors[0] and out.executed is False
+    assert out.explanation["error"] == boom
+
+
+@pytest.mark.asyncio
+async def test_seed_reconcile_runs_in_one_worker_only():
+    from api.cds_studio import seed_reconcile
+    calls = []
+
+    class _Session:
+        def __init__(self, got):
+            self.got = got
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *a):
+            return False
+        async def execute(self, stmt, params=None):
+            calls.append(str(stmt))
+            r = MagicMock(); r.scalar.return_value = self.got; return r
+
+    with patch.object(seed_reconcile, "reconcile_visual_services", AsyncMock(return_value=["x"])) as rec:
+        await seed_reconcile._run_with_retries(lambda: _Session(False), AsyncMock())
+        rec.assert_not_awaited()
+        await seed_reconcile._run_with_retries(lambda: _Session(True), AsyncMock())
+        rec.assert_awaited_once()
+    assert any("pg_try_advisory_lock" in c for c in calls) and any("pg_advisory_unlock" in c for c in calls)
