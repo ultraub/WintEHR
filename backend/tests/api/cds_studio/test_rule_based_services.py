@@ -258,3 +258,41 @@ async def test_create_inlines_a_studio_valueset_for_medication_sets():
     assert 'define "ACEi": [MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "ACEi code" and X.status in { \'active\' }' in row.cql_source
     assert "valueset " not in row.cql_source
     assert row.conditions["sets"]["ACEi"]["codes"] == {"valueset": "http://h/ValueSet/acei"}  # the document keeps the reference
+
+
+@pytest.mark.asyncio
+async def test_test_step_reports_an_engine_error_once_even_when_apply_also_surfaced_it():
+    from api.cds_hooks.cql_bridge import ApplyResult, ValidationIssue
+    from api.cds_studio.visual_service_config import ServiceTestRequest
+    svc = _svc_with(_row())
+    boom = "class CompositeParam cannot be cast to class DateParam"
+    with patch("api.cds_studio.visual_builder_service.CQLBridge") as Bridge:
+        Bridge.return_value.apply = AsyncMock(return_value=ApplyResult(cards=[], warnings=[ValidationIssue("error", f"Condition expression Applicability encountered exception: {boom}")], raw_response={}, elapsed_ms=50.0))
+        Bridge.return_value.evaluate = AsyncMock(return_value=EvaluateResult({}, boom, {}, 40.0))
+        out = await svc.test_visual_service(service_id="k-check", test_request=ServiceTestRequest(patient_id="p1"), current_user=MagicMock(id="u"))
+    assert len(out.errors) == 1 and boom in out.errors[0] and out.executed is False
+    assert out.explanation["error"] == boom
+
+
+@pytest.mark.asyncio
+async def test_seed_reconcile_runs_in_one_worker_only():
+    from api.cds_studio import seed_reconcile
+    calls = []
+
+    class _Session:
+        def __init__(self, got):
+            self.got = got
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *a):
+            return False
+        async def execute(self, stmt, params=None):
+            calls.append(str(stmt))
+            r = MagicMock(); r.scalar.return_value = self.got; return r
+
+    with patch.object(seed_reconcile, "reconcile_visual_services", AsyncMock(return_value=["x"])) as rec:
+        await seed_reconcile._run_with_retries(lambda: _Session(False), AsyncMock())
+        rec.assert_not_awaited()
+        await seed_reconcile._run_with_retries(lambda: _Session(True), AsyncMock())
+        rec.assert_awaited_once()
+    assert any("pg_try_advisory_lock" in c for c in calls) and any("pg_advisory_unlock" in c for c in calls)

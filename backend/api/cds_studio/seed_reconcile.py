@@ -188,11 +188,26 @@ async def reconcile_visual_services(db, hapi: HAPIFHIRClient) -> List[str]:
     return fixed
 
 
+# One reconcile per deployment, not one per uvicorn worker: the prod profile
+# starts several workers and each ran the migration on wintehrdev (same end
+# state, since every step is idempotent, but four Library uploads per seed).
+_ADVISORY_LOCK_KEY = 0x6364735F72756C65  # "cds_rule"
+
+
 async def _run_with_retries(session_factory: Callable, hapi: HAPIFHIRClient) -> None:
+    from sqlalchemy import text
+
     for attempt in range(1, _ATTEMPTS + 1):
         try:
             async with session_factory() as db:
-                fixed = await reconcile_visual_services(db, hapi)
+                got_lock = (await db.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": _ADVISORY_LOCK_KEY})).scalar()
+                if not got_lock:
+                    logger.info("CDS seed reconcile: another worker holds the lock, skipping")
+                    return
+                try:
+                    fixed = await reconcile_visual_services(db, hapi)
+                finally:
+                    await db.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _ADVISORY_LOCK_KEY})
             if fixed:
                 logger.info("CDS seed reconcile: fixed %s", ", ".join(fixed))
             return

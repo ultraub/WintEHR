@@ -800,7 +800,7 @@ class VisualBuilderService:
                     # Why: every define for this patient. An engine exception
                     # surfaces here as an error even though $apply hid it.
                     explanation = await self._explain(service, bridge, test_request.patient_id)
-                    if explanation and explanation.get("error"):
+                    if explanation and explanation.get("error") and not any(explanation["error"] in e for e in errors):
                         errors.append(f"[evaluation error] {explanation['error']}")
                     if not apply_result.cards and not errors:
                         warnings.append(
