@@ -77,7 +77,7 @@ async def test_a_hapi_outage_while_dropping_a_plan_definition_is_logged_not_fata
 async def test_reconcile_runs_migration_then_materialisation():
     db = _db([]); hapi = _hapi()
     with patch.object(seed_reconcile, "migrate_legacy_condition_trees", AsyncMock(return_value=["a"])) as mig, \
-         patch.object(seed_reconcile, "materialize_rule_services", AsyncMock(return_value=["b"])) as mat:
+         patch.object(seed_reconcile, "materialize_rule_services", AsyncMock(return_value=["a", "b"])) as mat:
         assert await reconcile_visual_services(db, hapi) == ["a", "b"]
     mig.assert_awaited_once_with(db, hapi); mat.assert_awaited_once_with(db, hapi)
 

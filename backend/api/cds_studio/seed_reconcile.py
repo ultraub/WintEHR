@@ -170,10 +170,9 @@ async def reconcile_visual_services(db, hapi: HAPIFHIRClient) -> List[str]:
     reached at all (so the caller can retry); a failure on one service is
     logged and the rest continue.
     """
-    fixed: List[str] = []
-    fixed += await migrate_legacy_condition_trees(db, hapi)
+    fixed = await migrate_legacy_condition_trees(db, hapi)
     fixed += await materialize_rule_services(db, hapi)
-    return fixed
+    return list(dict.fromkeys(fixed))  # a migrated row is materialised too; name it once
 
 
 # One reconcile per deployment, not one per uvicorn worker: the prod profile
