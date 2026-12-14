@@ -56,7 +56,20 @@ const VersionHistory = ({ serviceId }) => {
       setError(null);
 
       const data = await cdsStudioApi.getVersionHistory(serviceId);
-      setVersions(data.versions || []);
+      // The table only holds the states that edits replaced; the current
+      // state is the head of the list, synthesised here from current_version.
+      const history = data.versions || [];
+      setVersions([
+        {
+          version: data.current_version,
+          created_by: null,
+          created_at: null,
+          change_summary: 'Current state',
+          isHead: true,
+        },
+        ...history.filter((v) => String(v.version) !== String(data.current_version)),
+      ]);
+
     } catch (err) {
       console.error('Failed to load version history:', err);
       setError(err.message);
@@ -77,7 +90,7 @@ const VersionHistory = ({ serviceId }) => {
     try {
       setRollbackLoading(true);
 
-      await cdsStudioApi.rollbackService(
+      const result = await cdsStudioApi.rollbackService(
         serviceId,
         rollbackDialog.version.version,
         rollbackDialog.notes
@@ -87,8 +100,15 @@ const VersionHistory = ({ serviceId }) => {
       setRollbackDialog({ open: false, version: null, notes: '' });
       await loadVersionHistory();
 
-      // Notify user to refresh the page
-      enqueueSnackbar('Service rolled back successfully. Please refresh the page to see changes.', { variant: 'success' });
+      // A visual rule is live as soon as the row changes; a deployed CQL
+      // rule was re-materialised by the backend. A draft CQL rule keeps its
+      // draft Library until the next save.
+      enqueueSnackbar(
+        result?.redeployed
+          ? `Rolled back to version ${result.rolled_back_to} and re-deployed as version ${result.new_version}.`
+          : `Rolled back to version ${result?.rolled_back_to ?? rollbackDialog.version.version}. Refresh to see the change.`,
+        { variant: 'success' }
+      );
     } catch (err) {
       console.error('Rollback failed:', err);
       setError(err.message);
@@ -125,7 +145,7 @@ const VersionHistory = ({ serviceId }) => {
   if (versions.length === 0) {
     return (
       <Alert severity="info">
-        No version history available for this service.
+        No version history yet. A version is recorded each time the rule, card, prefetch or CQL changes.
       </Alert>
     );
   }
@@ -145,10 +165,12 @@ const VersionHistory = ({ serviceId }) => {
           return (
             <TimelineItem key={version.id || index}>
               <TimelineOppositeContent color="text.secondary" sx={{ flex: 0.3 }}>
-                <Typography variant="body2">{formatDate(version.created_at)}</Typography>
-                <Typography variant="caption" color="text.secondary">
-                  {version.created_by || 'System'}
-                </Typography>
+                <Typography variant="body2">{version.isHead ? 'Now' : formatDate(version.created_at)}</Typography>
+                {!version.isHead && (
+                  <Typography variant="caption" color="text.secondary">
+                    {version.created_by || 'System'}
+                  </Typography>
+                )}
               </TimelineOppositeContent>
 
               <TimelineSeparator>
@@ -172,7 +194,7 @@ const VersionHistory = ({ serviceId }) => {
                           )}
                         </Box>
                         <Typography variant="body2" color="text.secondary">
-                          {version.status}
+                          {version.change_summary || version.status}
                         </Typography>
                       </Box>
                       {!isCurrent && (

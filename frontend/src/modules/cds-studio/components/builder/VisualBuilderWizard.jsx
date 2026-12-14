@@ -37,8 +37,12 @@ import {
   MenuItem,
   Grid,
   Paper,
-  Divider
+  Divider,
+  Chip,
+  Stack,
+  FormHelperText
 } from '@mui/material';
+
 import {
   ArrowBack as BackIcon,
   ArrowForward as ForwardIcon,
@@ -56,7 +60,9 @@ import cdsStudioApi from '../../services/cdsStudioApi';
 import { useAuth } from '../../../../contexts/AuthContext';
 import { extractCardDefinesFromCQL, detectCardDefines } from '../../utils/cqlDefineExtractor';
 import axios from 'axios';
-import { CDS_HOOK_TYPE_OPTIONS } from '../../../../constants/cdsHookTypes';
+import { CDS_HOOK_TYPE_OPTIONS, isHookFiredByUi } from '../../../../constants/cdsHookTypes';
+import { STARTER_TEMPLATES } from './starterTemplates';
+
 
 const CQL_SERVICE_TYPE = 'cql-based';
 
@@ -145,6 +151,22 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
   // For new services this stays empty.
   const [referencedValueSets, setReferencedValueSets] = useState([]);
   const isEditMode = Boolean(existingService);
+  const [appliedTemplate, setAppliedTemplate] = useState(null);
+
+  // Replace the form with a starter template. `card` is the wizard's own
+  // field name (the API calls it card_config); everything else is 1:1.
+  const applyTemplate = (tpl) => {
+    setServiceConfig((prev) => ({
+      ...prev,
+      ...tpl.config,
+      created_by: prev.created_by,
+      display_config: prev.display_config,
+      prefetch: {},
+    }));
+    setAppliedTemplate(tpl.id);
+    setError(null);
+  };
+
   const isCQLService = serviceConfig.service_type === CQL_SERVICE_TYPE;
 
   // When CQL defines CardSummary / CardDetail, surface them as overrides
@@ -590,11 +612,36 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
         Configure basic service information
       </Typography>
 
+      {/* Starter templates: a complete visual rule to open and change rather
+          than a blank form. Create mode only — in edit mode the service's
+          own config is the starting point. Clicking one replaces the form. */}
+      {!isEditMode && (
+        <Box mb={3}>
+          <Typography variant="subtitle2" gutterBottom>Start from a template</Typography>
+          <Stack direction="row" spacing={1} flexWrap="wrap" rowGap={1}>
+            {STARTER_TEMPLATES.map((tpl) => (
+              <Chip
+                key={tpl.id}
+                label={tpl.label}
+                title={tpl.blurb}
+                variant={appliedTemplate === tpl.id ? 'filled' : 'outlined'}
+                color={appliedTemplate === tpl.id ? 'primary' : 'default'}
+                onClick={() => applyTemplate(tpl)}
+              />
+            ))}
+          </Stack>
+          <FormHelperText>
+            Each template is a working visual rule built on codes the demo patients carry. Pick one, then change anything on the next steps.
+          </FormHelperText>
+        </Box>
+      )}
+
       <Grid container spacing={3}>
         <Grid item xs={12}>
           <TextField
             fullWidth
             label="Service ID"
+
             value={serviceConfig.service_id}
             onChange={(e) => setServiceConfig({ ...serviceConfig, service_id: e.target.value })}
             placeholder="my-preventive-care-service"
@@ -661,12 +708,22 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
             >
               {/* All backend-supported hooks — this wizard silently offered
                   only 3 of 11 before (B4) */}
-              {CDS_HOOK_TYPE_OPTIONS.map(({ value, label }) => (
-                <MenuItem key={value} value={value}>{label}</MenuItem>
+              {CDS_HOOK_TYPE_OPTIONS.map(({ value, label, firedBy }) => (
+                <MenuItem key={value} value={value}>
+                  {label}{firedBy ? '' : ' — not fired by this EHR yet'}
+                </MenuItem>
               ))}
             </Select>
+            {/* The engine accepts every hook, but only some clinical screens
+                send one. Say so here, not after the student has deployed. */}
+            <FormHelperText>
+              {isHookFiredByUi(serviceConfig.hook_type)
+                ? `Fired by ${CDS_HOOK_TYPE_OPTIONS.find((o) => o.value === serviceConfig.hook_type)?.firedBy}.`
+                : 'No WintEHR screen fires this hook yet. The service will only run from the Test step or a direct POST to /api/cds-services/{id}.'}
+            </FormHelperText>
           </FormControl>
         </Grid>
+
 
         <Grid item xs={12} md={6}>
           <FormControl fullWidth>
@@ -685,36 +742,6 @@ const VisualBuilderWizard = ({ open, onClose, onSuccess, existingService = null 
           </FormControl>
         </Grid>
 
-        <Grid item xs={12} md={6}>
-          <FormControl fullWidth>
-            <InputLabel>Display Mode</InputLabel>
-            <Select
-              value={serviceConfig.display_config?.presentationMode || 'popup'}
-              onChange={(e) => setServiceConfig({
-                ...serviceConfig,
-                display_config: {
-                  ...(serviceConfig.display_config || {}),
-                  presentationMode: e.target.value
-                }
-              })}
-              label="Display Mode"
-            >
-              {/* Values match PRESENTATION_MODES in CDSPresentation.js. The
-                  backend stores this on display_config; the listing
-                  endpoint maps it to displayBehavior.defaultMode and
-                  CDSHookManager picks the rendering mode from there. */}
-              <MenuItem value="popup">Popup — modal dialog (default)</MenuItem>
-              <MenuItem value="inline">Inline — within page flow</MenuItem>
-              <MenuItem value="modal">Modal — hard-stop, requires acknowledgment</MenuItem>
-              <MenuItem value="banner">Banner — sticky bar at top</MenuItem>
-              <MenuItem value="sidebar">Sidebar — fixed right-side panel</MenuItem>
-              <MenuItem value="drawer">Drawer — slide-out from right</MenuItem>
-              <MenuItem value="toast">Toast — corner notification</MenuItem>
-              <MenuItem value="card">Card — rich card display</MenuItem>
-              <MenuItem value="compact">Compact — icon with badge</MenuItem>
-            </Select>
-          </FormControl>
-        </Grid>
       </Grid>
     </Box>
   );

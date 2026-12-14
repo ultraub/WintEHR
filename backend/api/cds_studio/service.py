@@ -20,7 +20,7 @@ from .models import (
     ServiceMetadata,
     ConfigurationView,
     ServiceBreakdown,
-    CreateBuiltInServiceRequest,
+
     CreateExternalServiceRequest,
     TestServiceRequest,
     TestServiceResponse,
@@ -153,7 +153,7 @@ class CDSStudioService:
                         hook_type=service_hook_type,
                         origin=service_origin,
                         status=ServiceStatus(resource.get("status", "active")),
-                        version=extensions.get("version", "1.0.0"),
+                        version=extensions.get("version") or resource.get("version") or "1.0.0",
                         last_executed=metrics.get("last_executed"),
                         execution_count_24h=metrics.get("count_24h", 0),
                         success_rate=metrics.get("success_rate", 0.0)
@@ -242,25 +242,25 @@ class CDSStudioService:
                 hook_type=HookType(extensions.get("hook-type", "patient-view")),
                 origin=ServiceOrigin(extensions.get("service-origin", "built-in")),
                 status=ServiceStatus(plan_def.get("status", "active")),
-                version=extensions.get("version", "1.0.0")
+                version=extensions.get("version") or plan_def.get("version") or "1.0.0"
             )
+
 
             # Get prefetch template
             prefetch_str = extensions.get("prefetch-template")
             prefetch_template = json.loads(prefetch_str) if prefetch_str else None
 
-            # Get source code (for built-in services)
-            source_code = None
+            # Built-in services are registry classes in the repo; the Studio
+            # never stores their source (the Code Builder that did was removed
+            # because nothing could import what it saved).
             python_class_path = extensions.get("python-class")
-            if python_class_path:
-                # Try to fetch source code from database or file system
-                source_code = await self._get_service_source_code(service_id)
 
             return ServiceConfiguration(
                 metadata=metadata,
                 prefetch_template=prefetch_template,
                 python_class_path=python_class_path,
-                source_code=source_code,
+                source_code=None,
+
                 plan_definition_id=plan_def.get("id"),
                 plan_definition=plan_def
             )
@@ -318,6 +318,12 @@ class CDSStudioService:
 
             # Build breakdown
             extensions_dict = {"python-class": python_class_path} if python_class_path else {}
+            # CQL-backed services carry a Library reference; the visual
+            # condition tree does not. That is how the runtime tells the two
+            # visual-builder providers apart, so the breakdown does the same.
+            if plan_def.get("library"):
+                extensions_dict["library"] = plan_def["library"][0] if isinstance(plan_def["library"], list) else plan_def["library"]
+
             prefetch_str = None
             if plan_def:
                 for ext in plan_def.get("extension", []):
@@ -330,7 +336,8 @@ class CDSStudioService:
                 service_origin_explanation=self._get_origin_explanation(service_origin),
                 hook_type=hook_type,
                 hook_type_description=self._get_hook_description(hook_type),
-                execution_method=self._get_execution_method(service_origin),
+                execution_method=self._get_execution_method(service_origin, extensions_dict),
+
                 execution_details=self._get_execution_details(service_origin, extensions_dict),
                 prefetch_summary=self._get_prefetch_summary(prefetch_str),
                 extensions=[
@@ -355,52 +362,6 @@ class CDSStudioService:
     # ========================================================================
     # Service Creation
     # ========================================================================
-
-    async def create_built_in_service(self, request: CreateBuiltInServiceRequest) -> Dict[str, Any]:
-        """
-        Create a new built-in CDS service.
-        """
-        try:
-            # Validate service ID uniqueness
-            existing = await self._get_plan_definition(request.service_id)
-            if existing:
-                raise ValueError(f"Service {request.service_id} already exists")
-
-            # Validate Python code syntax
-            await self._validate_python_code(request.source_code)
-
-            # Create PlanDefinition
-            plan_def = self._build_plan_definition(
-                service_id=request.service_id,
-                title=request.title,
-                description=request.description,
-                hook_type=request.hook_type,
-                prefetch_template=request.prefetch_template,
-                service_origin="built-in",
-                python_class_path=f"api.cds_studio.custom_services.{request.service_id}",
-                version=request.status.value if request.status == ServiceStatus.ACTIVE else "1.0.0"
-            )
-
-            # Save to HAPI FHIR
-            created_plan_def = await self.hapi_client.create("PlanDefinition", plan_def)
-
-            # Save source code to database
-            await self._save_service_source_code(
-                service_id=request.service_id,
-                source_code=request.source_code,
-                version="1.0.0",
-                notes=request.version_notes
-            )
-
-            return {
-                "service_id": request.service_id,
-                "plan_definition_id": created_plan_def.get("id"),
-                "version": "1.0.0"
-            }
-
-        except Exception as e:
-            logger.error(f"Failed to create built-in service: {e}")
-            raise
 
     async def create_external_service(self, request: CreateExternalServiceRequest) -> Dict[str, Any]:
         """
@@ -661,59 +622,13 @@ class CDSStudioService:
 
         return plan_def
 
-    async def _validate_python_code(self, code: str):
-        """Validate Python code syntax"""
-        import ast
-        try:
-            ast.parse(code)
-        except SyntaxError as e:
-            raise ValueError(f"Invalid Python syntax: {str(e)}")
-
-    async def _save_service_source_code(
-        self,
-        service_id: str,
-        source_code: str,
-        version: str,
-        notes: Optional[str] = None
-    ):
-        """Save generated source code to the visual builder service_configs table.
-
-        Note: Generated code is for display/export only (never compiled or executed).
-        The VisualServiceProvider interprets the JSON config directly.
-        """
-        if not self.db:
-            return
-        try:
-            import hashlib
-            from sqlalchemy import text as sa_text
-            code_hash = hashlib.sha256(source_code.encode()).hexdigest()[:16]
-            await self.db.execute(sa_text(
-                """UPDATE cds_visual_builder.service_configs
-                   SET generated_code = :code, code_hash = :hash, updated_at = NOW()
-                   WHERE service_id = :sid"""
-            ), {"code": source_code, "hash": code_hash, "sid": service_id})
-            await self.db.commit()
-        except Exception as e:
-            logger.error(f"Error saving source code for {service_id}: {e}")
-
-    async def _get_service_source_code(self, service_id: str) -> Optional[str]:
-        """Get generated source code from the visual builder service_configs table"""
-        if not self.db:
-            return None
-        try:
-            from sqlalchemy import text as sa_text
-            result = await self.db.execute(sa_text(
-                """SELECT generated_code FROM cds_visual_builder.service_configs
-                   WHERE service_id = :sid"""
-            ), {"sid": service_id})
-            row = result.fetchone()
-            return row[0] if row else None
-        except Exception as e:
-            logger.error(f"Error getting source code for {service_id}: {e}")
-            return None
-
     async def _get_service_metrics_summary(self, service_id: str) -> Dict[str, Any]:
-        """Get summary metrics from the visual builder execution_logs table"""
+        """Get summary metrics from the visual builder execution_logs table.
+
+        ``success_rate`` is a percentage (0–100), which is what every Studio
+        screen renders; it used to be a 0–1 fraction, so a perfect service
+        showed as "1.0%".
+        """
         if not self.db:
             return {"last_executed": None, "count_24h": 0, "success_rate": 0.0}
         try:
@@ -723,7 +638,7 @@ class CDSStudioService:
                        MAX(executed_at) AS last_executed,
                        COUNT(*) FILTER (WHERE executed_at > NOW() - INTERVAL '24 hours') AS count_24h,
                        CASE WHEN COUNT(*) > 0
-                            THEN ROUND(COUNT(*) FILTER (WHERE success = true)::numeric / COUNT(*)::numeric, 3)
+                            THEN ROUND(100.0 * COUNT(*) FILTER (WHERE success = true)::numeric / COUNT(*)::numeric, 1)
                             ELSE 0.0
                        END AS success_rate
                    FROM cds_visual_builder.execution_logs
@@ -745,9 +660,12 @@ class CDSStudioService:
         explanations = {
             "built-in": "This service runs within WintEHR using Python code. Executes via LocalServiceProvider.",
             "external": "This service is hosted externally and called via HTTP. Executes via RemoteServiceProvider.",
+            "visual-builder": "This service was authored in CDS Studio. Its logic lives in the "
+                              "cds_visual_builder schema (visual rule) or in a FHIR Library (CQL rule).",
             "custom": "This is a custom service created in CDS Studio."
         }
         return explanations.get(origin, "Unknown service origin")
+
 
     def _get_hook_description(self, hook_type: str) -> str:
         """Get description of hook type"""
@@ -766,12 +684,16 @@ class CDSStudioService:
         }
         return descriptions.get(hook_type, "Unknown hook type")
 
-    def _get_execution_method(self, origin: str) -> str:
+    def _get_execution_method(self, origin: str, extensions: Optional[Dict[str, Any]] = None) -> str:
         """Get execution method description"""
         if origin == "built-in":
             return "LocalServiceProvider"
         elif origin == "external":
             return "RemoteServiceProvider"
+        elif origin == "visual-builder":
+            if (extensions or {}).get("library"):
+                return "CQLBackedServiceProvider (HAPI PlanDefinition/$apply)"
+            return "VisualServiceProvider (condition tree interpreted against HAPI)"
         return "Unknown"
 
     def _get_execution_details(self, origin: str, extensions: Dict[str, Any]) -> str:
@@ -782,7 +704,13 @@ class CDSStudioService:
         elif origin == "external":
             base_url = extensions.get("external-url", "Not specified")
             return f"External URL: {base_url}"
+        elif origin == "visual-builder":
+            library = extensions.get("library")
+            if library:
+                return f"CQL Library: {library}"
+            return "Condition tree evaluated per hook call; no FHIR Library"
         return "No execution details available"
+
 
     def _get_prefetch_summary(self, prefetch_str: Optional[str]) -> Optional[str]:
         """Get summary of prefetch template"""
@@ -803,8 +731,12 @@ class CDSStudioService:
             "python-class": "Python class path for built-in service execution",
             "external-url": "Base URL for external service HTTP calls",
             "credential-id": "ID of credentials used for authentication",
-            "prefetch-template": "FHIR queries to pre-fetch data before service execution"
+            "prefetch-template": "FHIR queries to pre-fetch data before service execution",
+            "prefetch-templates": "FHIR queries to pre-fetch data before service execution",
+            "visual-service-id": "Row id in cds_visual_builder.service_configs (the Studio's own record)",
+            "version": "Deployed version (matches the Library version for CQL services)"
         }
+
         key = url.split("/")[-1]
         return descriptions.get(key, "Custom extension")
 
@@ -819,7 +751,7 @@ class CDSStudioService:
                        COUNT(*) AS total_executions,
                        COUNT(*) FILTER (WHERE executed_at > NOW() - INTERVAL '24 hours') AS executions_24h,
                        CASE WHEN COUNT(*) > 0
-                            THEN ROUND(COUNT(*) FILTER (WHERE success = true)::numeric / COUNT(*)::numeric, 3)
+                            THEN ROUND(100.0 * COUNT(*) FILTER (WHERE success = true)::numeric / COUNT(*)::numeric, 1)
                             ELSE 0.0
                        END AS success_rate,
                        COALESCE(AVG(execution_time_ms), 0)::integer AS avg_response_time_ms,
@@ -986,17 +918,29 @@ class CDSStudioService:
         Hard delete: Removes from database and HAPI FHIR.
         """
         if hard_delete:
-            # Remove from local database
+            # Remove from local database. Read the row's HAPI canonicals first:
+            # a CQL service owns a draft Library (content-hashed) and, once
+            # deployed, a stable one, and both must go with the row.
+            library_urls: List[str] = []
             if self.db:
                 try:
                     from sqlalchemy import text as sa_text
-                    await self.db.execute(sa_text(
-                        """DELETE FROM cds_visual_builder.service_configs
+                    row = (await self.db.execute(sa_text(
+                        """SELECT library_canonical_url FROM cds_visual_builder.service_configs
                            WHERE service_id = :sid"""
-                    ), {"sid": service_id})
+                    ), {"sid": service_id})).fetchone()
+                    if row and row[0]:
+                        library_urls.append(row[0])
+                    # service_versions and execution_logs key on the string id
+                    # with no foreign key, so they outlive the row otherwise.
+                    for table in ("service_versions", "execution_logs", "service_configs"):
+                        await self.db.execute(sa_text(
+                            f"DELETE FROM cds_visual_builder.{table} WHERE service_id = :sid"
+                        ), {"sid": service_id})
                     await self.db.commit()
                 except Exception as e:
                     logger.error(f"Error hard-deleting local config for {service_id}: {e}")
+
 
             # Remove PlanDefinition from HAPI FHIR. Three lookup strategies,
             # tried in order — services land in HAPI via different paths
@@ -1019,8 +963,12 @@ class CDSStudioService:
                     pd = await self.hapi_client.read("PlanDefinition", read_id)
                     if pd and pd.get("id"):
                         candidate_ids.append(pd["id"])
+                        for lib in pd.get("library") or []:
+                            if isinstance(lib, str) and lib not in library_urls:
+                                library_urls.append(lib)
                 except Exception:
                     pass
+
 
             if not candidate_ids:
                 try:
@@ -1043,7 +991,18 @@ class CDSStudioService:
                     logger.error(f"Error deleting PlanDefinition/{pd_id} for {service_id}: {e}")
             if not candidate_ids:
                 logger.info(f"No PlanDefinition found in HAPI for {service_id}; DB row removed only")
+
+            # Libraries after the PlanDefinition that referenced them, so no
+            # moment exists where a live PlanDefinition points at nothing.
+            for canonical in library_urls:
+                lib_id = canonical.rsplit("/", 1)[-1].split("|", 1)[0]
+                try:
+                    await self.hapi_client.delete("Library", lib_id)
+                    logger.info(f"Hard-deleted Library/{lib_id} for {service_id}")
+                except Exception as e:
+                    logger.warning(f"Could not delete Library/{lib_id} for {service_id}: {e}")
         else:
+
             # Soft delete: set to inactive/retired
             await self.update_service_status(service_id, ServiceStatus.INACTIVE)
             logger.info(f"Soft-deleted service {service_id} (set to INACTIVE)")
@@ -1062,9 +1021,13 @@ class CDSStudioService:
             current_row = current_result.fetchone()
             current_version = str(current_row[0]) if current_row else "1"
 
-            # Get version history
+            # Version history. Rows are written by the increment_version
+            # trigger (postgres-init/06): each one is the state a logic edit
+            # replaced, numbered with the version it had. The current state
+            # has no row until the next edit, so a service shows no history
+            # until it has been changed once.
             result = await self.db.execute(sa_text(
-                """SELECT version, created_by, created_at, code_hash
+                """SELECT version, created_by, created_at, cql_source IS NOT NULL, version_notes
                    FROM cds_visual_builder.service_versions
                    WHERE service_id = :sid
                    ORDER BY version DESC"""
@@ -1075,10 +1038,13 @@ class CDSStudioService:
                     version=str(row[0]),
                     created_by=row[1] or "unknown",
                     created_at=row[2].isoformat() if row[2] else None,
-                    change_summary=f"Version {row[0]} (hash: {row[3][:8]})" if row[3] else f"Version {row[0]}"
+                    change_summary=row[4] or (
+                        f"Version {row[0]} ({'CQL' if row[3] else 'visual rule'} as it was before the next edit)"
+                    )
                 )
                 for row in rows
             ]
+
 
             return VersionHistoryResponse(
                 service_id=service_id,
@@ -1090,16 +1056,23 @@ class CDSStudioService:
             return None
 
     async def rollback_service(self, service_id: str, request: RollbackRequest) -> Dict[str, Any]:
-        """Rollback to a previous version by restoring config snapshot"""
+        """Restore a version snapshot (logic, card, prefetch, CQL) as the current state.
+
+        The UPDATE fires the increment_version trigger, which snapshots the
+        state being replaced and bumps `version`, so a rollback is itself a
+        new version and can be undone the same way. Visual rules take effect
+        immediately (the provider reads the row per hook call). A deployed
+        CQL rule is re-materialised at the new version so HAPI evaluates the
+        restored CQL and the Library it replaced is deleted.
+        """
         if not self.db:
             return {"success": False, "error": "Database not available"}
         try:
             from sqlalchemy import text as sa_text
             target = int(request.target_version)
 
-            # Get the target version's config snapshot
             result = await self.db.execute(sa_text(
-                """SELECT conditions, card_config, display_config, prefetch_config, generated_code
+                """SELECT conditions, card_config, display_config, prefetch_config, cql_source
                    FROM cds_visual_builder.service_versions
                    WHERE service_id = :sid AND version = :ver"""
             ), {"sid": service_id, "ver": target})
@@ -1107,39 +1080,76 @@ class CDSStudioService:
             if not row:
                 return {"success": False, "error": f"Version {target} not found"}
 
-            # Restore the config (this triggers the version snapshot trigger)
+            # asyncpg binds a jsonb parameter from text, not from a Python
+            # list/dict ("'list' object has no attribute 'encode'", B25).
+            def _jsonb(value):
+                return None if value is None else json.dumps(value)
+
             await self.db.execute(sa_text(
                 """UPDATE cds_visual_builder.service_configs
-                   SET conditions = :conditions,
-                       card_config = :card_config,
-                       display_config = :display_config,
-                       prefetch_config = :prefetch_config,
-                       generated_code = :code,
+                   SET conditions = CAST(:conditions AS jsonb),
+                       card_config = CAST(:card_config AS jsonb),
+                       display_config = CAST(:display_config AS jsonb),
+                       prefetch_config = CAST(:prefetch_config AS jsonb),
+                       cql_source = :cql_source,
                        updated_at = NOW()
                    WHERE service_id = :sid"""
             ), {
-                "conditions": row[0],
-                "card_config": row[1],
-                "display_config": row[2],
-                "prefetch_config": row[3],
-                "code": row[4],
+                "conditions": _jsonb(row[0]),
+                "card_config": _jsonb(row[1]),
+                "display_config": _jsonb(row[2]),
+                "prefetch_config": _jsonb(row[3]),
+                "cql_source": row[4],
                 "sid": service_id
             })
             await self.db.commit()
 
-            # Get the new version number
-            ver_result = await self.db.execute(sa_text(
-                """SELECT version FROM cds_visual_builder.service_configs
+            svc = (await self.db.execute(sa_text(
+                """SELECT id, version, status, service_type, name, description, hook_type,
+                          cql_source, card_config, prefetch_config, library_canonical_url
+                   FROM cds_visual_builder.service_configs
                    WHERE service_id = :sid"""
-            ), {"sid": service_id})
-            ver_row = ver_result.fetchone()
-            new_version = str(ver_row[0]) if ver_row else str(target)
+            ), {"sid": service_id})).fetchone()
+            new_version = str(svc[1]) if svc else str(target)
+            previous_library_url = svc[10] if svc else None
+
+            redeployed = False
+            if svc and svc[2] == "ACTIVE" and svc[3] == "cql-based" and svc[7]:
+                from .cql_artifact_builder import materialize_cql_service
+                artifacts = await materialize_cql_service(
+                    service_id=service_id,
+                    name=svc[4],
+                    description=svc[5],
+                    hook_type=svc[6],
+                    cql_source=svc[7],
+                    card_config=svc[8] or {},
+                    prefetch_config=svc[9],
+                    visual_service_db_id=svc[0],
+                    stable=True,
+                    library_version=f"1.0.{svc[1]}",
+                )
+                await self.db.execute(sa_text(
+                    """UPDATE cds_visual_builder.service_configs
+                       SET library_canonical_url = :lib, plan_definition_canonical_url = :pd
+                       WHERE service_id = :sid"""
+                ), {"lib": artifacts.library_canonical_url, "pd": artifacts.plan_definition_canonical_url, "sid": service_id})
+                await self.db.commit()
+                redeployed = True
+                # The Library the row pointed at before (the last edit's draft,
+                # or the previous stable one) is orphaned now (B26).
+                if previous_library_url and previous_library_url != artifacts.library_canonical_url:
+                    old_id = previous_library_url.rsplit("/", 1)[-1].split("|", 1)[0]
+                    try:
+                        await self.hapi_client.delete("Library", old_id)
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("Could not delete superseded Library/%s: %s", old_id, exc)
 
             logger.info(f"Rolled back {service_id} to version {target}, now at version {new_version}")
             return {
                 "success": True,
                 "new_version": new_version,
                 "rolled_back_to": str(target),
+                "redeployed": redeployed,
                 "notes": request.rollback_notes
             }
         except Exception as e:

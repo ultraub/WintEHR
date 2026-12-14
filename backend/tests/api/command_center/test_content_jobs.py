@@ -12,7 +12,9 @@ from pathlib import Path
 import pytest
 
 from api.command_center.jobs_registry import (
+    CQL_EXPUNGE_DRAFTS,
     DICOM_GENERATE,
+    ExpungeProgress,
     JobParamError,
     KINDS,
     StepProgress,
@@ -66,7 +68,7 @@ def test_dicom_kind_params_and_argv():
     assert DICOM_GENERATE.command(DICOM_GENERATE.validate({"max_studies": 5}))[-2:] == ["--max-studies", "5"]
     with pytest.raises(JobParamError):
         DICOM_GENERATE.validate({"max_studies": "x"})
-    assert set(KINDS) == {"synthea_load", "terminology_load", "dicom_generate"}
+    assert set(KINDS) == {"synthea_load", "terminology_load", "dicom_generate", "cql_expunge_drafts"}
 
 
 # --- secret env injection ------------------------------------------------------------
@@ -240,3 +242,27 @@ def test_terminology_service_follows_the_index_file(tmp_path, monkeypatch):
     db.unlink()
     fourth = ts.get_terminology_service()
     assert not isinstance(fourth, LocalTerminologyIndex), "file gone → fallback again"
+
+
+# --- CDS Studio scratch-library expunge -------------------------------------------
+
+def test_expunge_kind_params_and_argv():
+    assert KINDS["cql_expunge_drafts"] is CQL_EXPUNGE_DRAFTS
+    clean = CQL_EXPUNGE_DRAFTS.validate({"older_than_days": "3", "dry_run": "false"})
+    assert clean == {"older_than_days": 3, "dry_run": False}
+    argv = CQL_EXPUNGE_DRAFTS.command(clean)
+    assert argv[:3] == ["python", "-u", "/app/scripts/active/expunge_dev_libraries.py"]
+    assert argv[-3:] == ["--older-than-days", "3", "--apply"]
+    assert "--apply" not in CQL_EXPUNGE_DRAFTS.command(CQL_EXPUNGE_DRAFTS.validate({"dry_run": True}))
+    with pytest.raises(JobParamError):
+        CQL_EXPUNGE_DRAFTS.validate({"older_than_days": 400})
+
+
+def test_expunge_progress_parser():
+    p = ExpungeProgress()
+    assert p.feed("Cutoff: libraries last updated before ...") is None
+    u = p.feed("  Library/DraftFooabc123                       last_updated=2026-12-01T00:00:00+00:00  [EXPUNGED]")
+    assert u.message == "Library/DraftFooabc123" and u.progress is None
+    u = p.feed("Total expunged: 12")
+    assert u.progress == 1.0 and "12" in u.message
+    assert p.feed("Failed: 2").message == "Failed: 2"

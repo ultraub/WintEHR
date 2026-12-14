@@ -18,7 +18,6 @@ from api.cds_hooks.external_service_models import (
     ExternalServiceRegistration,
     ExternalServiceResponse,
 )
-from api.cds_hooks.service_code_generator import ServiceCodeGenerator
 
 from .visual_service_config import (
     ServiceAnalytics,
@@ -33,7 +32,6 @@ from .visual_service_config import (
 )
 from .visual_builder_service import (
     VisualBuilderService,
-    get_code_generator,
     get_visual_builder_service,
     _CQLDataReqRequest,
     _CQLDataReqResponse,
@@ -51,11 +49,10 @@ router = APIRouter(prefix="/api/cds-visual-builder", tags=["CDS Visual Builder"]
 async def create_visual_service(
     config: VisualServiceConfigCreate,
     current_user: User = Depends(get_current_user_or_demo),
-    generator: ServiceCodeGenerator = Depends(get_code_generator),
     service: VisualBuilderService = Depends(get_visual_builder_service),
 ):
     """Create a new visual CDS service configuration"""
-    return await service.create_visual_service(config=config, current_user=current_user, generator=generator)
+    return await service.create_visual_service(config=config, current_user=current_user)
 
 
 @router.get("/services", response_model=List[VisualServiceConfigResponse])
@@ -98,11 +95,10 @@ async def update_visual_service(
     service_id: str,
     update: VisualServiceConfigUpdate,
     current_user: User = Depends(get_current_user_or_demo),
-    generator: ServiceCodeGenerator = Depends(get_code_generator),
     service: VisualBuilderService = Depends(get_visual_builder_service),
 ):
     """Update a visual CDS service configuration"""
-    return await service.update_visual_service(service_id=service_id, update=update, current_user=current_user, generator=generator)
+    return await service.update_visual_service(service_id=service_id, update=update, current_user=current_user)
 
 
 @router.delete("/services/{service_id}", status_code=204)
@@ -114,31 +110,6 @@ async def delete_visual_service(
     """Delete a visual CDS service configuration"""
     return await service.delete_visual_service(service_id=service_id, current_user=current_user)
 
-
-# Code Generation and Preview
-
-@router.get("/services/{service_id}/code")
-async def get_generated_code(
-    service_id: str,
-    current_user: User = Depends(get_current_user_or_demo),
-    service: VisualBuilderService = Depends(get_visual_builder_service),
-):
-    """Get the generated Python code for a visual service"""
-    return await service.get_generated_code(service_id=service_id, current_user=current_user)
-
-
-@router.post("/services/{service_id}/regenerate-code")
-async def regenerate_service_code(
-    service_id: str,
-    current_user: User = Depends(get_current_user_or_demo),
-    generator: ServiceCodeGenerator = Depends(get_code_generator),
-    service: VisualBuilderService = Depends(get_visual_builder_service),
-):
-    """Force regeneration of service code"""
-    return await service.regenerate_service_code(service_id=service_id, current_user=current_user, generator=generator)
-
-
-# Service Testing
 
 @router.post("/services/{service_id}/test", response_model=ServiceTestResponse)
 async def test_visual_service(

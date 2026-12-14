@@ -69,7 +69,6 @@ class VisualServiceConfig(Base):
     - Uses JSONB columns for flexible schema storage
     - Tracks creation/modification metadata
     - Supports versioning and templates
-    - Links to generated Python code
 
     IMPORTANT: Maps to cds_visual_builder.service_configs table
     Created by postgres-init/06_cds_visual_builder.sql migration
@@ -107,10 +106,6 @@ class VisualServiceConfig(Base):
     cql_source = Column(Text, nullable=True)
     library_canonical_url = Column(String(500), nullable=True)
     plan_definition_canonical_url = Column(String(500), nullable=True)
-
-    # Generated code
-    generated_code = Column(Text, nullable=True)
-    code_hash = Column(String(64), nullable=True)
 
     # Status and lifecycle - DB uses VARCHAR(50), not ENUM
     status = Column(String(50), nullable=False, server_default='DRAFT', index=True)
@@ -325,9 +320,6 @@ class VisualServiceConfigResponse(BaseModel):
     cql_source: Optional[str] = None
     library_canonical_url: Optional[str] = None
     plan_definition_canonical_url: Optional[str] = None
-
-    generated_code: Optional[str]
-    code_hash: Optional[str]
 
     status: str  # Changed from ServiceStatus enum to str (DB uses VARCHAR)
 

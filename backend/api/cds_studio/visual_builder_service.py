@@ -5,9 +5,8 @@ the four god routers).
 
 VisualBuilderService takes the request-scoped AsyncSession plus one
 injected HAPI client (default resolved via module attribute at
-construction time, matching the cds_hooks service). current_user and the
-ServiceCodeGenerator stay per-method parameters supplied by the router's
-Depends. Bodies moved verbatim, HTTPException raises included — the same
+construction time, matching the cds_hooks service). current_user stays a
+per-method parameter supplied by the router's Depends. Bodies moved verbatim, HTTPException raises included — the same
 documented fidelity compromise as the other three splits.
 """
 
@@ -53,7 +52,6 @@ from api.cds_hooks.external_service_models import (
     ExternalServiceRegistration,
     ExternalServiceResponse
 )
-from api.cds_hooks.service_code_generator import ServiceCodeGenerator
 from api.cds_hooks.models import CDSHookRequest, CDSHookResponse
 # v3.0: Use new registry module
 from api.cds_hooks.registry import get_registry
@@ -63,9 +61,7 @@ from services.hapi_fhir_client import HAPIFHIRClient
 logger = logging.getLogger(__name__)
 
 
-async def get_code_generator() -> ServiceCodeGenerator:
-    """Get service code generator instance"""
-    return ServiceCodeGenerator()
+
 
 
 # Matches `valueset "Name": '<url>'` or `valueset "Name" : "<url>"` —
@@ -200,7 +196,34 @@ class _FHIRPreviewResponse(BaseModel):
     plan_definition: Dict[str, Any]
 
 
+def build_visual_plan_definition(service: VisualServiceConfig) -> Dict[str, Any]:
+    """The discovery-only PlanDefinition for a visual (condition-tree) service.
+
+    PUT to the stable id `vb-{service_id}` so each deploy replaces in place
+    rather than stacking one PlanDefinition per deploy (which once made
+    services appear three times on a chart). FHIR ids accept
+    [A-Za-z0-9-.]{1,64}; the `vb-` prefix keeps these distinct from
+    PlanDefinitions registered through other paths. The runtime
+    VisualServiceProvider reads the DB row; nothing here is executed.
+    """
+    return {
+        "resourceType": "PlanDefinition",
+        "id": f"vb-{service.service_id}",
+        "status": "active",
+        "title": service.name,
+        "description": service.description,
+        "extension": [
+            {"url": "http://wintehr.local/fhir/StructureDefinition/service-origin", "valueString": "visual-builder"},
+            {"url": "http://wintehr.local/fhir/StructureDefinition/hook-type", "valueString": service.hook_type},
+            {"url": "http://wintehr.local/fhir/StructureDefinition/hook-service-id", "valueString": service.service_id},
+            {"url": "http://wintehr.local/fhir/StructureDefinition/visual-service-id", "valueInteger": service.id},
+            {"url": "http://wintehr.local/fhir/StructureDefinition/version", "valueString": str(service.version)},
+        ],
+    }
+
+
 class VisualBuilderService:
+
     """Visual CDS service CRUD, code generation, test/deploy, analytics."""
 
     def __init__(self, db: AsyncSession, hapi_client: Optional[HAPIFHIRClient] = None):
@@ -210,7 +233,7 @@ class VisualBuilderService:
             hapi_client = _hapi_module.HAPIFHIRClient()
         self.hapi = hapi_client
 
-    async def create_visual_service(self, *, config: VisualServiceConfigCreate, current_user: User, generator: ServiceCodeGenerator):
+    async def create_visual_service(self, *, config: VisualServiceConfigCreate, current_user: User):
         """Create a new visual CDS service configuration (moved verbatim from the router)."""
         try:
             cql_mode = is_cql_service_type(config.service_type)
@@ -234,12 +257,8 @@ class VisualBuilderService:
                         ),
                     )
                 await _validate_cql_valueset_urls(config.cql_source, self.db)
-                # No condition-tree validation, no Python codegen for CQL services.
-                generated_code = None
-                code_hash = None
+                # No condition-tree validation for CQL services.
             else:
-                # Visual path: validate the condition tree and generate the Python
-                # reference implementation.
                 is_valid, errors = validate_condition_structure(conditions_as_dicts)
                 if not is_valid:
                     raise HTTPException(
@@ -247,25 +266,8 @@ class VisualBuilderService:
                         detail=f"Invalid condition structure: {', '.join(errors)}"
                     )
 
-                service_config_dict = {
-                    "service_type": config.service_type,
-                    "hook_type": config.hook_type,
-                    "name": config.name,
-                    "description": config.description,
-                    "conditions": conditions_as_dicts,
-                    "card": config.card_config.dict() if hasattr(config.card_config, 'dict') else config.card_config,
-                    "display_config": config.display_config.dict() if hasattr(config.display_config, 'dict') else config.display_config,
-                    "prefetch": config.prefetch_config or {}
-                }
-
-                generated_code = generator.generate_service_code(
-                    config.service_id,
-                    service_config_dict
-                )
-                code_hash = generator.generate_code_hash(generated_code)
-
-            # Create database record (CQL fields filled in below after HAPI upload)
             visual_service = VisualServiceConfig(
+
                 service_id=config.service_id,
                 name=config.name,
                 description=config.description,
@@ -277,8 +279,6 @@ class VisualBuilderService:
                 display_config=config.display_config.dict() if hasattr(config.display_config, 'dict') else config.display_config,
                 prefetch_config=config.prefetch_config,
                 cql_source=config.cql_source if cql_mode else None,
-                generated_code=generated_code,
-                code_hash=code_hash,
                 status='DRAFT',
                 created_by=config.created_by
             )
@@ -441,7 +441,7 @@ class VisualBuilderService:
             "service": VisualServiceConfigResponse.model_validate(service),
             "value_sets": referenced,
         }
-    async def update_visual_service(self, *, service_id: str, update: VisualServiceConfigUpdate, current_user: User, generator: ServiceCodeGenerator):
+    async def update_visual_service(self, *, service_id: str, update: VisualServiceConfigUpdate, current_user: User):
         """Update a visual CDS service configuration (moved verbatim from the router)."""
         try:
             # Get existing service
@@ -457,9 +457,9 @@ class VisualBuilderService:
                     detail=f"Visual service '{service_id}' not found"
                 )
 
-            # Track whether we need to regenerate the Python code (visual path) or
-            # re-materialize the FHIR Library + PlanDefinition (CQL path).
-            needs_code_regen = False
+            # Track whether the FHIR Library + PlanDefinition must be
+            # re-materialized (CQL path). Visual rules need nothing: the
+            # provider reads the row on every hook call.
             needs_cql_rematerialize = False
 
             if update.name is not None:
@@ -472,7 +472,6 @@ class VisualBuilderService:
 
             if update.service_type is not None:
                 service.service_type = update.service_type
-                needs_code_regen = True
                 needs_cql_rematerialize = True
 
             if update.category is not None:
@@ -480,7 +479,6 @@ class VisualBuilderService:
 
             if update.hook_type is not None:
                 service.hook_type = update.hook_type
-                needs_code_regen = True
                 needs_cql_rematerialize = True  # PlanDefinition.action.trigger
 
             if update.conditions is not None and not is_cql_service_type(service.service_type):
@@ -493,11 +491,9 @@ class VisualBuilderService:
                         detail=f"Invalid condition structure: {', '.join(errors)}"
                     )
                 service.conditions = conditions_as_dicts
-                needs_code_regen = True
 
             if update.card_config is not None:
                 service.card_config = update.card_config.dict() if hasattr(update.card_config, 'dict') else update.card_config
-                needs_code_regen = True
                 needs_cql_rematerialize = True  # action.title / description / priority
 
             if update.display_config is not None:
@@ -505,7 +501,6 @@ class VisualBuilderService:
 
             if update.prefetch_config is not None:
                 service.prefetch_config = update.prefetch_config
-                needs_code_regen = True
                 needs_cql_rematerialize = True  # prefetch extension on PlanDefinition
 
             if update.cql_source is not None:
@@ -530,28 +525,6 @@ class VisualBuilderService:
             if update.status is not None:
                 service.status = update.status
 
-            # Regenerate Python code (visual path) — skipped for CQL since it has none.
-            if needs_code_regen and not is_cql_service_type(service.service_type):
-                service_config_dict = {
-                    "service_type": service.service_type,
-                    "hook_type": service.hook_type,
-                    "name": service.name,
-                    "description": service.description,
-                    "conditions": service.conditions,
-                    "card": service.card_config,
-                    "display_config": service.display_config,
-                    "prefetch": service.prefetch_config or {}
-                }
-
-                generated_code = generator.generate_service_code(
-                    service.service_id,
-                    service_config_dict
-                )
-                code_hash = generator.generate_code_hash(generated_code)
-
-                service.generated_code = generated_code
-                service.code_hash = code_hash
-
             # Re-upload Library + re-PUT PlanDefinition for CQL services.
             if needs_cql_rematerialize and is_cql_service_type(service.service_type) and service.cql_source:
                 try:
@@ -571,8 +544,12 @@ class VisualBuilderService:
                         status_code=502,
                         detail=f"Failed to update CQL artifacts in HAPI: {exc}",
                     )
+                previous_library_url = service.library_canonical_url
                 service.library_canonical_url = artifacts.library_canonical_url
                 service.plan_definition_canonical_url = artifacts.plan_definition_canonical_url
+                if previous_library_url != artifacts.library_canonical_url:
+                    await self._delete_superseded_library(previous_library_url)
+
 
             # Update metadata (updated_at is automatically set by database)
             service.updated_at = datetime.utcnow()
@@ -633,10 +610,9 @@ class VisualBuilderService:
             # so re-running the DELETE picks up the orphan retirement on retry.
             # An offline cleanup script can also reconcile.
             if plan_def_url or library_url:
-                from services.hapi_fhir_client import HAPIFHIRClient
-
                 hapi = self.hapi
                 for resource_type, canonical_url in (
+
                     ("PlanDefinition", plan_def_url),
                     ("Library", library_url),
                 ):
@@ -655,6 +631,9 @@ class VisualBuilderService:
                             "discovery until retried or manually retired.",
                             resource_type, resource_id, service_id, exc,
                         )
+                # A never-deployed CQL service still points at its draft Library.
+                await self._delete_superseded_library(library_url)
+
 
             logger.info(f"Archived visual service: {service_id}")
 
@@ -662,105 +641,6 @@ class VisualBuilderService:
             raise
         except Exception as e:
             logger.error(f"Error deleting visual service: {e}", exc_info=True)
-            await self.db.rollback()
-            raise HTTPException(status_code=500, detail=str(e))
-    async def get_generated_code(self, *, service_id: str, current_user: User):
-        """Get the generated Python code for a visual service (moved verbatim from the router)."""
-        try:
-            query = select(VisualServiceConfig).where(
-                VisualServiceConfig.service_id == service_id
-            )
-            result = await self.db.execute(query)
-            service = result.scalar_one_or_none()
-
-            if not service:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Visual service '{service_id}' not found"
-                )
-
-            generator = ServiceCodeGenerator()
-            class_name = generator._to_class_name(service_id)
-
-            registration_code = generator.generate_service_registration(
-                service_id,
-                {
-                    "hook_type": service.hook_type,
-                    "name": service.name,
-                    "description": service.description,
-                    "prefetch": service.prefetch_config
-                },
-                class_name
-            )
-
-            return {
-                "service_id": service_id,
-                "class_name": class_name,
-                "code": service.generated_code,
-                "code_hash": service.code_hash,
-                "registration_code": registration_code,
-                "last_generated": service.updated_at or service.created_at
-            }
-
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Error getting generated code: {e}", exc_info=True)
-            raise HTTPException(status_code=500, detail=str(e))
-    async def regenerate_service_code(self, *, service_id: str, current_user: User, generator: ServiceCodeGenerator):
-        """Force regeneration of service code (moved verbatim from the router)."""
-        try:
-            query = select(VisualServiceConfig).where(
-                VisualServiceConfig.service_id == service_id
-            )
-            result = await self.db.execute(query)
-            service = result.scalar_one_or_none()
-
-            if not service:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Visual service '{service_id}' not found"
-                )
-
-            # Regenerate code
-            service_config_dict = {
-                "service_type": service.service_type,
-                "hook_type": service.hook_type,
-                "name": service.name,
-                "description": service.description,
-                "conditions": service.conditions,
-                "card": service.card_config,
-                "display_config": service.display_config,
-                "prefetch": service.prefetch_config or {}
-            }
-
-            generated_code = generator.generate_service_code(
-                service.service_id,
-                service_config_dict
-            )
-            code_hash = generator.generate_code_hash(generated_code)
-
-            old_hash = service.code_hash
-            service.generated_code = generated_code
-            service.code_hash = code_hash
-            service.updated_at = datetime.utcnow()
-
-            await self.db.commit()
-
-            logger.info(f"Regenerated code for service: {service_id}")
-
-            return {
-                "service_id": service_id,
-                "code_regenerated": True,
-                "old_hash": old_hash,
-                "new_hash": code_hash,
-                "code_changed": old_hash != code_hash
-            }
-
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Error regenerating code: {e}", exc_info=True)
             await self.db.rollback()
             raise HTTPException(status_code=500, detail=str(e))
     async def test_visual_service(self, *, service_id: str, test_request: ServiceTestRequest, current_user: User):
@@ -870,7 +750,29 @@ class VisualBuilderService:
         except Exception as e:
             logger.error(f"Error testing visual service: {e}", exc_info=True)
             raise HTTPException(status_code=500, detail=str(e))
+    async def _delete_superseded_library(self, canonical_url: Optional[str]) -> None:
+        """Delete the Library a re-materialisation just replaced.
+
+        Library ids are per service and per content (`Draft<Name><hash>`) or
+        per deploy (`<Name>V<n>`), so once the row points elsewhere nothing
+        references the old one again: a deploy replaces the draft, an edit of
+        a live service replaces its stable Library with a new draft (B26).
+        Failures are logged, not raised — a leftover Library is litter, not a
+        broken service.
+        """
+        if not canonical_url:
+            return
+        library_id = canonical_url.rsplit("/", 1)[-1].split("|", 1)[0]
+        if not library_id:
+            return
+        try:
+            await self.hapi.delete("Library", library_id)
+            logger.info("Deleted superseded Library/%s", library_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not delete superseded Library/%s: %s", library_id, exc)
+
     async def deploy_visual_service(self, *, service_id: str, deployment: ServiceDeploymentRequest, current_user: User):
+
         """Deploy a visual service to production (moved verbatim from the router)."""
         try:
             # Try to find service by ID (integer) or service_id (string)
@@ -900,16 +802,7 @@ class VisualBuilderService:
                 )
 
             cql_mode = is_cql_service_type(service.service_type)
-
-            # Validate service is ready for deployment.
-            # CQL services don't have generated_code (Python is never generated for
-            # them); their HAPI artifacts were created on save and we re-materialize
-            # at a stable canonical URL below.
-            if not cql_mode and not service.generated_code:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Service has no generated code"
-                )
+            previous_library_url = service.library_canonical_url
 
             if cql_mode:
                 # Re-materialize at a stable canonical URL. Library version uses
@@ -917,6 +810,7 @@ class VisualBuilderService:
                 # on every meaningful edit) so HAPI's CR cache invalidates between
                 # deploys — no more cache-stickiness like during draft authoring.
                 library_version = f"1.0.{service.version or 0}"
+
                 try:
                     artifacts = await materialize_cql_service(
                         service_id=service.service_id,
@@ -942,51 +836,26 @@ class VisualBuilderService:
                     "Deployed CQL service %s — Library at %s (v%s)",
                     service.service_id, artifacts.library_canonical_url, library_version,
                 )
+                # The draft Library the save step uploaded is superseded by the
+                # stable one; drop it so HAPI does not keep one per edit.
+                await self._delete_superseded_library(previous_library_url)
             else:
-                # Visual condition tree — existing flow: create a metadata-only
-                # PlanDefinition in HAPI for discovery. The runtime VisualServiceProvider
-                # interprets the JSON config directly, so this PlanDefinition is just
-                # a registry entry.
-                #
-                # Use PUT to a stable id derived from service_id so each deploy
-                # replaces in place rather than creating a new PlanDefinition.
-                # The previous `create` path stacked one PlanDefinition per
-                # deploy in HAPI, and discovery returned all of them — that's
-                # why services appeared 3× on the patient chart after a few
-                # redeploys. FHIR resource ids accept [A-Za-z0-9-.]{1,64}; a
-                # `vb-` prefix keeps these distinct from PlanDefinitions
-                # registered through other paths.
-                from services.hapi_fhir_client import HAPIFHIRClient
-                hapi_client = self.hapi
-
-                plan_def_id = f"vb-{service.service_id}"
-                plan_definition = {
-                    "resourceType": "PlanDefinition",
-                    "id": plan_def_id,
-                    "status": "active",
-                    "title": service.name,
-                    "description": service.description,
-                    "extension": [
-                        {"url": "http://wintehr.local/fhir/StructureDefinition/service-origin", "valueString": "visual-builder"},
-                        {"url": "http://wintehr.local/fhir/StructureDefinition/hook-type", "valueString": service.hook_type},
-                        {"url": "http://wintehr.local/fhir/StructureDefinition/hook-service-id", "valueString": service.service_id},
-                        {"url": "http://wintehr.local/fhir/StructureDefinition/visual-service-id", "valueInteger": service.id},
-                        {"url": "http://wintehr.local/fhir/StructureDefinition/version", "valueString": str(service.version)},
-                    ],
-                }
-
+                # Visual condition tree: a metadata-only PlanDefinition in HAPI
+                # for discovery. The runtime VisualServiceProvider interprets the
+                # JSON config directly, so this PlanDefinition is just a registry
+                # entry. The same builder runs at startup (seed_reconcile.py) for
+                # seeded services that never went through this method.
                 try:
-                    # HAPI's PUT to a known id is upsert: creates if absent,
-                    # replaces if present. Same pattern as the CQL deploy path
-                    # uses for its stable-identifier Library names.
-                    upserted = await hapi_client.update("PlanDefinition", plan_def_id, plan_definition)
+                    plan_definition = build_visual_plan_definition(service)
+                    upserted = await self.hapi.update("PlanDefinition", plan_definition["id"], plan_definition)
                     logger.info(
                         "Upserted PlanDefinition %s for visual service %s",
-                        upserted.get('id', plan_def_id), service.service_id,
+                        upserted.get('id', plan_definition["id"]), service.service_id,
                     )
                 except Exception as e:
                     logger.error(f"Failed to upsert PlanDefinition: {e}")
                     # Continue deployment even if HAPI FHIR creation fails
+
 
             # Update deployment status
             service.status = 'ACTIVE'

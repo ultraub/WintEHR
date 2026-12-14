@@ -19,7 +19,6 @@ from .models import (
     ServiceListResponse,
     ServiceConfiguration,
     ConfigurationView,
-    CreateBuiltInServiceRequest,
     CreateExternalServiceRequest,
     TestServiceRequest,
     TestServiceResponse,
@@ -123,35 +122,6 @@ async def get_configuration_view(
 # ============================================================================
 # Service Creation Endpoints
 # ============================================================================
-
-@router.post("/services/built-in", status_code=201)
-async def create_built_in_service(
-    request: CreateBuiltInServiceRequest,
-    studio_service: CDSStudioService = Depends(get_studio_service)
-):
-    """
-    Create a new built-in CDS service.
-
-    Creates:
-    1. Database record with source code
-    2. PlanDefinition in HAPI FHIR with built-in extensions
-    3. Version record
-    """
-    try:
-        result = await studio_service.create_built_in_service(request)
-        return {
-            "success": True,
-            "service_id": result["service_id"],
-            "plan_definition_id": result["plan_definition_id"],
-            "version": result["version"],
-            "message": "Built-in service created successfully"
-        }
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    except Exception as e:
-        logger.error(f"Failed to create built-in service: {e}")
-        raise HTTPException(500, f"Failed to create service: {str(e)}")
-
 
 @router.post("/services/external", status_code=201)
 async def create_external_service(
@@ -359,11 +329,15 @@ async def rollback_service(
     """
     try:
         result = await studio_service.rollback_service(service_id, request)
+        if not result.get("success", True):
+            error = result.get("error", "Rollback failed")
+            raise HTTPException(status_code=404 if "not found" in error else 400, detail=error)
+        # Pass the service's fields through (new_version, rolled_back_to,
+        # redeployed, notes): VersionHistory.jsx reads them for its message.
         return {
-            "success": True,
+            **result,
             "service_id": service_id,
-            "new_version": result["new_version"],
-            "message": f"Rolled back to version {request.target_version}"
+            "message": f"Rolled back to version {request.target_version}",
         }
     except ValueError as e:
         logger.warning("Rollback rejected for service %s: %s", service_id, e)

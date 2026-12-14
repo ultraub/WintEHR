@@ -242,7 +242,57 @@ DICOM_GENERATE = JobKind(
     },
 )
 
-KINDS: Dict[str, JobKind] = {k.key: k for k in [SYNTHEA_LOAD, TERMINOLOGY_LOAD, DICOM_GENERATE]}
+class ExpungeProgress(ProgressParser):
+    """Reads expunge_dev_libraries.py output: one line per Library, then a total."""
+
+    _LIB = re.compile(r"^\s+Library/(\S+)\s.*\[(EXPUNGED|would expunge)\]")
+    _TOTAL = re.compile(r"^Total (expunged|eligible): (\d+)")
+
+    def feed(self, line: str) -> Optional[ProgressUpdate]:
+        m = self._LIB.match(line)
+        if m:
+            return ProgressUpdate(None, f"Library/{m.group(1)}")
+        m = self._TOTAL.match(line)
+        if m:
+            return ProgressUpdate(1.0, f"{m.group(2)} scratch libraries {m.group(1)}")
+        if line.startswith("Failed:"):
+            return ProgressUpdate(None, line.strip())
+        return None
+
+
+def _validate_expunge(params: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "older_than_days": _int(params, "older_than_days", 1, 0, 365),
+        "dry_run": _bool(params, "dry_run", False),
+    }
+
+
+def _expunge_command(p: Dict[str, Any]) -> List[str]:
+    argv = ["python", "-u", "/app/scripts/active/expunge_dev_libraries.py",
+            "--older-than-days", str(p["older_than_days"])]
+    if not p["dry_run"]:
+        argv.append("--apply")
+    return argv
+
+
+CQL_EXPUNGE_DRAFTS = JobKind(
+    key="cql_expunge_drafts",
+    label="Expunge CDS Studio scratch Libraries",
+    description="Remove the content-hashed draft Libraries (Draft*) and validation probes "
+                "(ValidateProbe*) that CQL authoring leaves in HAPI. Deployed Libraries "
+                "(*V<n>) are never touched.",
+    validate=_validate_expunge,
+    command=_expunge_command,
+    progress=ExpungeProgress,
+    notes="Safe to run at any time; a draft newer than the age limit is kept so a student "
+          "mid-edit does not lose the Library their unsaved service points at.",
+    param_schema={
+        "older_than_days": {"type": "int", "label": "Only libraries older than (days)", "default": 1, "min": 0, "max": 365},
+        "dry_run": {"type": "bool", "label": "Dry run (list only)", "default": False},
+    },
+)
+
+KINDS: Dict[str, JobKind] = {k.key: k for k in [SYNTHEA_LOAD, TERMINOLOGY_LOAD, DICOM_GENERATE, CQL_EXPUNGE_DRAFTS]}
 
 
 def get_kind(key: str) -> JobKind:

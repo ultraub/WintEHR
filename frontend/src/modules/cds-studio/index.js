@@ -5,13 +5,12 @@
  *
  * Features:
  * - Service Registry: Browse and manage all CDS services
- * - Visual Builder: Create services with drag-and-drop interface
- * - Template Builder: Start from pre-built service templates
- * - Code Builder: Write Python code directly
+ * - Visual Builder: visual rule (condition tree) or CQL, with starter
+ *   templates on the first step (components/builder/starterTemplates.js)
  * - External Services: Register external HTTP endpoints
  * - Configuration Transparency: View complete FHIR PlanDefinitions
  * - Service Testing: Test with synthetic patient data
- * - Monaco Editor: Browser-based Python code editing
+ * - Monaco Editor: CQL editing (components/builders/CQLEditor.jsx)
  */
 
 // Main Pages
@@ -29,8 +28,6 @@ export { default as ServiceTestRunner } from './components/ServiceTestRunner';
 
 // Service Creation
 export { default as VisualBuilderWizard } from './components/builder/VisualBuilderWizard';
-export { default as TemplateServiceBuilder } from './components/templates/TemplateServiceBuilder';
-export { default as BuiltInServiceDialog } from './components/BuiltInServiceDialog';
 export { default as ExternalServiceDialog } from './components/ExternalServiceDialog';
 export { default as DiscoveryImportDialog } from './components/DiscoveryImportDialog';
 
@@ -38,17 +35,10 @@ export { default as DiscoveryImportDialog } from './components/DiscoveryImportDi
 export { default as ConditionBuilder } from './components/builders/ConditionBuilder';
 export { default as CardDesigner } from './components/builders/CardDesigner';
 export { default as SuggestionActionBuilder } from './components/builders/SuggestionActionBuilder';
-// DisplayConfigPanel is still consumed by TemplateServiceBuilder; the visual
-// wizard no longer uses it. PresentationModeSelector was orphaned and removed.
-export { default as DisplayConfigPanel } from './components/builders/DisplayConfigPanel';
-export { default as ServiceTemplateGallery } from './components/templates/ServiceTemplateGallery';
 
 // Testing & Preview
 export { default as ServiceTester } from './components/testing/ServiceTester';
 export { default as CardPreviewPanel } from './components/preview/CardPreviewPanel';
-
-// Code Editor
-export { default as CodeEditor } from './components/CodeEditor';
 
 // Versioning
 export { default as VersionHistory } from './components/VersionHistory';

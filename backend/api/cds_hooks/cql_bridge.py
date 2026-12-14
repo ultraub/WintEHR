@@ -259,29 +259,36 @@ class CQLBridge:
         # Phase 2: force a compile via $data-requirements. This is the
         # cheapest operation that actually triggers the CR engine to compile
         # the CQL — `$evaluate` would also compile but requires a subject.
+        # The probe Library is a scratch artifact: delete it afterwards so
+        # every Validate click does not leave a `ValidateProbe<hash>` behind
+        # (dev accumulated hundreds before this cleanup existed).
         path = f"/Library/{library_id}/$data-requirements"
         try:
-            response = await self._post_operation(
-                path,
-                {"resourceType": "Parameters", "parameter": []},
-            )
-        except httpx.HTTPStatusError as exc:
-            issues = self._collect_outcome_issues(self._safe_json(exc.response))
-            if not issues:
-                issues = [ValidationIssue(
-                    severity="error",
-                    diagnostics=f"$data-requirements returned {exc.response.status_code}",
-                )]
-            return ValidationResult(ok=False, issues=issues)
-        except httpx.RequestError as exc:
-            return ValidationResult(
-                ok=False,
-                issues=[ValidationIssue(severity="error", diagnostics=str(exc))],
-            )
+            try:
+                response = await self._post_operation(
+                    path,
+                    {"resourceType": "Parameters", "parameter": []},
+                )
+            except httpx.HTTPStatusError as exc:
+                issues = self._collect_outcome_issues(self._safe_json(exc.response))
+                if not issues:
+                    issues = [ValidationIssue(
+                        severity="error",
+                        diagnostics=f"$data-requirements returned {exc.response.status_code}",
+                    )]
+                return ValidationResult(ok=False, issues=issues)
+            except httpx.RequestError as exc:
+                return ValidationResult(
+                    ok=False,
+                    issues=[ValidationIssue(severity="error", diagnostics=str(exc))],
+                )
+        finally:
+            await self._delete_resource("Library", library_id)
 
         issues = self._collect_outcome_issues(response)
         ok = not any(i.severity in ("fatal", "error") for i in issues)
         return ValidationResult(ok=ok, issues=issues)
+
 
     async def derive_data_requirements(
         self,
@@ -587,7 +594,17 @@ class CQLBridge:
         except ValueError:
             return {}
 
+    async def _delete_resource(self, resource_type: str, resource_id: str) -> None:
+        """Best-effort DELETE of a scratch resource; never raises."""
+        url = f"{self.base_url}/{resource_type}/{resource_id}"
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                await client.delete(url)
+        except Exception as exc:  # noqa: BLE001 — cleanup must not mask validation
+            logger.warning("Could not delete scratch %s/%s: %s", resource_type, resource_id, exc)
+
     async def _post_operation(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
+
         """POST a Parameters body to a HAPI operation endpoint, return parsed JSON."""
         url = f"{self.base_url}{path}"
         async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:

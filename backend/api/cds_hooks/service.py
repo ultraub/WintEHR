@@ -405,6 +405,36 @@ async def _execute_accepted_suggestion_actions(
     return summaries
 
 
+async def load_visual_config(db, service_id: str, plan_definition: Dict[str, Any]):
+    """Find the Studio row behind a visual-builder PlanDefinition.
+
+    The row's `service_id` is the stable key (UNIQUE, and what the hook URL
+    carries). The visual-service-id extension holds the row's integer primary
+    key, which changes whenever the row is deleted and recreated (a reseed, an
+    import), so it is only a fallback for PlanDefinitions written before this
+    (B24 in docs/ARCHITECTURE_DEBT.md).
+    """
+    from api.cds_studio.visual_service_config import VisualServiceConfig
+    from sqlalchemy import select
+
+    result = await db.execute(
+        select(VisualServiceConfig).where(VisualServiceConfig.service_id == service_id)
+    )
+    row = result.scalar_one_or_none()
+    if row is not None:
+        return row
+
+    legacy_id = _extract_extension_value(
+        plan_definition, "http://wintehr.local/fhir/StructureDefinition/visual-service-id"
+    )
+    if not legacy_id:
+        return None
+    result = await db.execute(
+        select(VisualServiceConfig).where(VisualServiceConfig.id == int(legacy_id))
+    )
+    return result.scalar_one_or_none()
+
+
 class CDSHooksService:
     """CDS Hooks operations: discovery, execution, feedback, service CRUD."""
 
@@ -716,26 +746,11 @@ class CDSHooksService:
                     #   - everything else (condition-based, …) → VisualServiceProvider
                     # The discriminator is on the VisualServiceConfig row, not the
                     # PlanDefinition extensions, so we always load it first.
-                    visual_service_id = _extract_extension_value(
-                        plan_definition,
-                        "http://wintehr.local/fhir/StructureDefinition/visual-service-id"
-                    )
+                    from api.cds_studio.visual_service_config import is_cql_service_type
 
-                    if not visual_service_id:
-                        logger.error(f"Visual service {service_id} missing visual-service-id extension")
-                        raise HTTPException(status_code=500, detail="Invalid visual service configuration")
-
-                    from api.cds_studio.visual_service_config import VisualServiceConfig, is_cql_service_type
-                    from sqlalchemy import select
-
-                    query = select(VisualServiceConfig).where(
-                        VisualServiceConfig.id == int(visual_service_id)
-                    )
-                    result = await self.db.execute(query)
-                    visual_config = result.scalar_one_or_none()
-
+                    visual_config = await load_visual_config(self.db, service_id, plan_definition)
                     if not visual_config:
-                        logger.error(f"Visual service configuration not found: {visual_service_id}")
+                        logger.error(f"Visual service configuration not found: {service_id}")
                         raise HTTPException(status_code=500, detail="Visual service not configured")
 
                     if is_cql_service_type(visual_config.service_type):

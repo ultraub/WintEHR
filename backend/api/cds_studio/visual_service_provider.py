@@ -35,6 +35,9 @@ class VisualServiceProvider:
     - Supports complex nested conditions (AND, OR, NOT)
     """
 
+    # Page size for set-valued searches (conditions, medications, allergies).
+    MAX_SET_RESULTS = 500
+
     def __init__(self, db: AsyncSession):
         self.db = db
         self.hapi_client = HAPIFHIRClient()
@@ -252,11 +255,21 @@ class VisualServiceProvider:
     async def _search_cached(
         self, resource_type: str, params: Dict[str, str]
     ) -> Dict[str, Any]:
-        """Search FHIR resources with per-execution caching"""
+        """Search FHIR resources with per-execution caching.
+
+        A set-valued source (conditions, medications, allergies) must see the
+        whole list: HAPI's default page is 20, and a Synthea adult easily has
+        more active problems than that, so a rule on "CKD stage 3" missed a
+        patient whose stage-3 condition sat on page two (B22). Point lookups
+        pass their own `_count` (most recent lab, vital, encounter).
+        """
+        if "_count" not in params:
+            params = {**params, "_count": str(self.MAX_SET_RESULTS)}
         cache_key = f"{resource_type}?{'&'.join(f'{k}={v}' for k, v in sorted(params.items()))}"
         if cache_key not in self._cache:
             self._cache[cache_key] = await self.hapi_client.search(resource_type, params)
         return self._cache[cache_key]
+
 
     def _extract_display_names(
         self, bundle: Dict[str, Any], code_paths: List[str]
@@ -565,16 +578,19 @@ class VisualServiceProvider:
                 values = [v.strip().lower() for v in str(expected_value).split(",")]
                 return str(actual_value).lower() not in values
 
-            # Temporal operators (actual_value should be days as int)
+            # Temporal operators. screening.gap hands over a day count;
+            # encounter.lastDate hands over the encounter's ISO start, which
+            # int() refused, so "last visit older than 180 days" was always
+            # False (B23). Both shapes become days-ago here.
             if operator == "withinDays":
                 if actual_value is None:
                     return False
-                return int(actual_value) <= int(expected_value)
+                return self._days_ago(actual_value) <= int(expected_value)
 
             if operator == "olderThanDays":
                 if actual_value is None:
                     return True  # No observation = older than any threshold
-                return int(actual_value) > int(expected_value)
+                return self._days_ago(actual_value) > int(expected_value)
 
             logger.warning(f"Unknown operator: {operator}")
             return False
@@ -582,6 +598,21 @@ class VisualServiceProvider:
         except (ValueError, TypeError) as e:
             logger.error(f"Error applying operator {operator}: {e}")
             return False
+
+    @staticmethod
+    def _days_ago(value: Any) -> int:
+        """Days between `value` and now: a day count passes through, an ISO
+        date or datetime (with or without offset) is measured from today."""
+        if isinstance(value, (int, float)):
+            return int(value)
+        text = str(value).strip()
+        try:
+            return int(text)
+        except ValueError:
+            pass
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        now = datetime.now(parsed.tzinfo) if parsed.tzinfo else datetime.now()
+        return (now - parsed).days
 
     async def _generate_card(
         self,
