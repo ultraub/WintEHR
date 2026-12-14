@@ -19,7 +19,6 @@ from .models import (
     ServiceListResponse,
     ServiceConfiguration,
     ConfigurationView,
-    CreateBuiltInServiceRequest,
     CreateExternalServiceRequest,
     TestServiceRequest,
     TestServiceResponse,
@@ -123,35 +122,6 @@ async def get_configuration_view(
 # ============================================================================
 # Service Creation Endpoints
 # ============================================================================
-
-@router.post("/services/built-in", status_code=201)
-async def create_built_in_service(
-    request: CreateBuiltInServiceRequest,
-    studio_service: CDSStudioService = Depends(get_studio_service)
-):
-    """
-    Create a new built-in CDS service.
-
-    Creates:
-    1. Database record with source code
-    2. PlanDefinition in HAPI FHIR with built-in extensions
-    3. Version record
-    """
-    try:
-        result = await studio_service.create_built_in_service(request)
-        return {
-            "success": True,
-            "service_id": result["service_id"],
-            "plan_definition_id": result["plan_definition_id"],
-            "version": result["version"],
-            "message": "Built-in service created successfully"
-        }
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    except Exception as e:
-        logger.error(f"Failed to create built-in service: {e}")
-        raise HTTPException(500, f"Failed to create service: {str(e)}")
-
 
 @router.post("/services/external", status_code=201)
 async def create_external_service(

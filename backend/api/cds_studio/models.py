@@ -100,18 +100,6 @@ class ConfigurationView(BaseModel):
 # Service Creation
 # ============================================================================
 
-class CreateBuiltInServiceRequest(BaseModel):
-    """Request to create built-in CDS service"""
-    service_id: str
-    hook_type: HookType
-    title: str
-    description: Optional[str] = None
-    source_code: str = Field(..., description="Python service class code")
-    prefetch_template: Optional[Dict[str, str]] = None
-    status: ServiceStatus = ServiceStatus.DRAFT
-    version_notes: Optional[str] = None
-
-
 class CreateExternalServiceRequest(BaseModel):
     """Request to register external CDS service"""
     service_id: str

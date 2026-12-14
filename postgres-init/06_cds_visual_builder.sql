@@ -36,9 +36,6 @@ CREATE TABLE IF NOT EXISTS cds_visual_builder.service_configs (
     library_canonical_url VARCHAR(500),
     plan_definition_canonical_url VARCHAR(500),
 
-    -- Generated Code (Python; reference only — never executed)
-    generated_code TEXT,
-    code_hash VARCHAR(64),
 
     -- Service Lifecycle
     status VARCHAR(50) NOT NULL DEFAULT 'DRAFT',
@@ -81,10 +78,6 @@ CREATE TABLE IF NOT EXISTS cds_visual_builder.service_versions (
 
     -- CQL snapshot (NULL for visual services)
     cql_source TEXT,
-
-    -- Code Snapshot
-    generated_code TEXT,
-    code_hash VARCHAR(64),
 
     -- Version Metadata
     created_by VARCHAR(255),
@@ -239,12 +232,11 @@ BEGIN
 
         INSERT INTO cds_visual_builder.service_versions (
             service_id, version, conditions, card_config,
-            display_config, prefetch_config, cql_source,
-            generated_code, code_hash, created_by
+            display_config, prefetch_config, cql_source, created_by
         ) VALUES (
             OLD.service_id, OLD.version, OLD.conditions,
             OLD.card_config, OLD.display_config, OLD.prefetch_config,
-            OLD.cql_source, OLD.generated_code, OLD.code_hash, NEW.created_by
+            OLD.cql_source, NEW.created_by
         );
     END IF;
 

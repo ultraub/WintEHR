@@ -67,6 +67,11 @@ HOOK_TYPE_EXT = "http://wintehr.local/fhir/StructureDefinition/hook-type"
 HOOK_SERVICE_ID_EXT = "http://wintehr.local/fhir/StructureDefinition/hook-service-id"
 SERVICE_ORIGIN_EXT = "http://wintehr.local/fhir/StructureDefinition/service-origin"
 VISUAL_SERVICE_ID_EXT = "http://wintehr.local/fhir/StructureDefinition/visual-service-id"
+# The Studio registry reads this extension for its Version column (the
+# visual-tree path has always set it; the CQL path did not, so every CQL
+# service showed "1.0.0" however often it was redeployed).
+VERSION_EXT = "http://wintehr.local/fhir/StructureDefinition/version"
+
 
 # `define X:` — captures any CQL define. Used to detect optional CardSummary / CardDetail.
 _DEFINE_NAME_RE = re.compile(r"^\s*define\s+([A-Za-z][A-Za-z0-9_]*)\s*:", re.MULTILINE)
@@ -131,11 +136,15 @@ def build_plan_definition(
     prefetch_config: Optional[Dict[str, str]],
     detected_defines: List[str],
     visual_service_db_id: Optional[int],
+    version: str = "0.0.1",
 ) -> Dict[str, Any]:
     """Build the PlanDefinition JSON for a CQL-backed service.
 
-    The result is suitable for `PUT PlanDefinition/{service_id}`.
+    The result is suitable for `PUT PlanDefinition/{service_id}`. ``version``
+    is the Library version the PlanDefinition pairs with ("0.0.1" for drafts,
+    "1.0.N" once deployed).
     """
+
     indicator = (card_config or {}).get("indicator", "info")
     priority = INDICATOR_TO_PRIORITY.get(indicator, "routine")
 
@@ -185,7 +194,8 @@ def build_plan_definition(
         "resourceType": "PlanDefinition",
         "id": service_id,
         "url": f"{WINTEHR_FHIR_BASE}/PlanDefinition/{service_id}",
-        "version": "0.0.1",
+        "version": version,
+
         "name": _to_pascal(service_id),
         "title": name,
         "status": "active",
@@ -196,8 +206,10 @@ def build_plan_definition(
             {"url": HOOK_TYPE_EXT, "valueString": hook_type},
             {"url": HOOK_SERVICE_ID_EXT, "valueString": service_id},
             {"url": SERVICE_ORIGIN_EXT, "valueString": "visual-builder"},
+            {"url": VERSION_EXT, "valueString": version},
         ],
     }
+
     if description:
         plan_definition["description"] = description
     if visual_service_db_id is not None:
@@ -558,9 +570,11 @@ async def materialize_cql_service(
         prefetch_config=prefetch_config,
         detected_defines=detected,
         visual_service_db_id=visual_service_db_id,
+        version=(library_version or "1.0.0") if stable else "0.0.1",
     )
 
     # 3. PUT to HAPI.
+
     base = hapi_base_url or HAPI_FHIR_BASE_URL
     url = f"{base}/PlanDefinition/{service_id}"
     async with httpx.AsyncClient(timeout=30.0) as client:

@@ -135,7 +135,17 @@ async def startup_event():
         hapi_bridge.start()
     except Exception as exc:  # noqa: BLE001
         logging.getLogger("main").warning("HAPI subscription bridge not started: %s", exc)
+    # Seeded CDS Studio examples get the PlanDefinition the deploy step would
+    # have given them (api/cds_studio/seed_reconcile.py); without it they are
+    # neither listed nor fired.
+    try:
+        from api.cds_studio import seed_reconcile
+
+        seed_reconcile.start()
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger("main").warning("CDS seed reconcile not started: %s", exc)
     # Command Center health history: one sampler loop per worker, elected per tick
+
     # (api/command_center/status_history.py). COMMAND_CENTER_SAMPLE_SECONDS=0 disables.
     try:
         from api.command_center.status_history import start_sampler

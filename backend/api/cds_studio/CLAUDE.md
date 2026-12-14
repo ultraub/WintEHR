@@ -47,11 +47,20 @@ paths — `is_cql_service_type()` is the single decider:
 | **Visual condition tree** | anything except `cql-based` | `conditions` JSON column | nothing at save — interpreted live by `VisualServiceProvider` |
 | **CQL** | `cql-based` | `cql_source` TEXT column | `Library` + `PlanDefinition` on save (see below) |
 
-For the visual path, `ServiceCodeGenerator` (in `cds_hooks/`) writes a Python
-string into `generated_code` — that string is **display/export only, never
-executed**. At runtime `VisualServiceProvider` (`visual_service_provider.py`)
-interprets the `conditions` JSON tree directly against HAPI. Do not treat
-`generated_code` as live code.
+For the visual path nothing is generated: `VisualServiceProvider`
+(`visual_service_provider.py`) interprets the `conditions` JSON tree directly
+against HAPI on every hook call. (A Python "reference implementation" used to
+be generated into a `generated_code` column; it was never executed and was
+removed with the Code Builder, which stored Python nothing could import.)
+
+Deploy of a visual service PUTs a discovery-only `PlanDefinition/vb-{service_id}`
+(`build_visual_plan_definition()`); the registry and the CDS Hooks discovery
+document are built from HAPI PlanDefinitions, so a row without one is invisible.
+`seed_reconcile.py` (started from `main.py`) creates it for ACTIVE rows that
+never went through deploy — the examples in `postgres-init/07_cds_visual_builder_seed.sql`,
+which mirror the wizard's starter templates
+(`frontend/src/modules/cds-studio/components/builder/starterTemplates.js`;
+`tests/api/cds_studio/test_seed_sql_shape.py` pins the two together).
 
 ---
 
@@ -128,7 +137,19 @@ PUTs a FHIR `ValueSet` to HAPI (codes grouped by system under
 (update) materialize CQL in **draft mode** (`stable=False`) — content-hashed
 Library, fast iteration. `POST .../services/{id}/deploy` re-materializes in
 **stable mode** (`stable=True`) at a version-tagged canonical URL, version
-`1.0.{service.version}` from the auto-incremented config column.
+`1.0.{service.version}` from the config column that the `increment_version`
+trigger (`postgres-init/06`) bumps whenever logic, card, prefetch or CQL change.
+The same trigger writes the replaced state to `service_versions`, which is
+what the registry's Versions tab and `POST /api/cds-studio/services/{id}/rollback`
+read; rollback restores a snapshot (CQL included) and re-materializes a
+deployed CQL service.
+
+Scratch Libraries are cleaned up as they are superseded: update and deploy
+delete the previous `Draft*` Library (`_delete_draft_library`), the Studio's
+hard delete removes the PlanDefinition and every Library it referenced, and
+`cql_bridge._validate_library` deletes its `ValidateProbe*` upload after the
+compile. Anything a crash leaves behind is reclaimed by the Command Center job
+`cql_expunge_drafts` (`scripts/active/expunge_dev_libraries.py`).
 
 CQL create/update is **transactional against HAPI**: if `materialize_cql_service`
 throws, the `VisualServiceConfig` row is deleted/rolled back so no CQL row is
@@ -159,9 +180,12 @@ left without its HAPI artifacts.
   `ValueSet` live in HAPI `hfj_*`; builder configs live in the
   `cds_visual_builder` schema (`postgres-init/06_cds_visual_builder.sql`) — note
   that is a distinct schema from `cds_hooks`.
-- `IMPLEMENTATION_SUMMARY.md` and `README.md` in this dir are dated
-  (Oct 2025, "Phase 1") and describe the original built-in-Python-service vision
-  before the CQL path landed — treat them as historical, verify against code.
+- Built-in services are registry classes in `cds_hooks/services/builtin/`;
+  the Studio lists them (`service-origin=built-in`) but cannot create them.
+  `POST /api/cds-studio/services/built-in` and the Monaco "Code Builder" that
+  called it were removed in Dec 2026: they stored Python under a module path
+  (`api.cds_studio.custom_services.*`) that never existed, so the services
+  showed in the registry and returned no cards.
 - Student-facing CQL authoring guidance → `docs/STUDENT_CQL_PRIMER.md`,
   `docs/CQL_AUTHORING_PROMPT.md`, `docs/CDS_STUDIO_*.md`.
 

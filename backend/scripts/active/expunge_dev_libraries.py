@@ -5,8 +5,11 @@ Two patterns of artifacts accumulate in HAPI as students iterate:
 
 1. Draft uploads from `cql_dev_helper.upload_dev_library` —
    ``Draft<ServiceName><sha256[:12]>`` — every CQL edit creates a fresh
-   identifier so HAPI's compiled-ELM cache stays cache-miss-fresh. Drafts
-   abandoned within minutes pile up; this script reclaims them.
+   identifier so HAPI's compiled-ELM cache stays cache-miss-fresh. The
+   Studio deletes the superseded draft on save and deploy, and the
+   ``ValidateProbe<hash>`` upload after each validation, but a crash or an
+   abandoned tab can still leave some behind; this script reclaims them.
+   The Command Center runs it as the "cql_expunge_drafts" job.
 
 2. Smoke-test PlanDefinitions left over from POC scripts and integration
    tests (e.g. ``phase1-smoke``, ``phase6-deploy-test``, the early
@@ -150,7 +153,10 @@ def _expunge_resource(client: httpx.Client, hapi_url: str, resource_type: str, r
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hapi-url", default=DEFAULT_HAPI_URL, help="HAPI FHIR base URL")
-    parser.add_argument("--prefix", default=DEFAULT_PREFIX, help="Library name prefix to target")
+    parser.add_argument(
+        "--prefix", action="append", dest="prefixes", metavar="PREFIX",
+        help="Library name prefix to target (repeatable; default: Draft and ValidateProbe)",
+    )
     parser.add_argument("--older-than-days", type=int, default=7, help="Skip libraries newer than this")
     parser.add_argument("--apply", action="store_true", help="Actually expunge (default: dry run)")
     parser.add_argument(
@@ -159,11 +165,12 @@ def main() -> int:
         help="Also expunge smoke-test PlanDefinitions and named test libraries listed in this script",
     )
     args = parser.parse_args()
+    prefixes = args.prefixes or [DEFAULT_PREFIX, "ValidateProbe"]
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=args.older_than_days)
     print(f"Cutoff: libraries last updated before {cutoff.isoformat()} (UTC)")
     print(f"HAPI:   {args.hapi_url}")
-    print(f"Prefix: {args.prefix}")
+    print(f"Prefix: {', '.join(prefixes)}")
     print(f"Mode:   {'APPLY (will expunge)' if args.apply else 'DRY RUN (no changes)'}")
     if args.include_test_pds:
         print(f"Also:   smoke-test PDs ({len(SMOKE_TEST_PD_IDS)}) and named test libraries ({len(SMOKE_TEST_LIBRARY_IDS)})")
@@ -174,8 +181,8 @@ def main() -> int:
     failed = 0
 
     with httpx.Client(timeout=60.0) as client:
-        # 1. Prefix-matched draft libraries (always considered).
-        for lib in _iter_dev_libraries(client, args.hapi_url, args.prefix):
+        # 1. Prefix-matched scratch libraries (always considered).
+        for lib in (l for prefix in prefixes for l in _iter_dev_libraries(client, args.hapi_url, prefix)):
             lib_id = lib.get("id")
             updated = _last_updated(lib)
             if updated and updated > cutoff:

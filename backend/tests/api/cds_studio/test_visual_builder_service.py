@@ -121,3 +121,32 @@ def test_service_accepts_injected_db_and_hapi_client():
     svc = VisualBuilderService(db=db, hapi_client=hapi)
     assert svc.db is db
     assert svc.hapi is hapi
+
+
+# ---------------------------------------------------------------------------
+# Draft Library cleanup
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_delete_draft_library_removes_only_content_hashed_drafts():
+    """Deploy, update and delete all call this: the draft a save uploaded
+    is litter once a stable Library (or a newer draft) replaces it, but a
+    stable `<Name>V<n>` Library belongs to the deployed PlanDefinition."""
+    hapi = AsyncMock()
+    svc = VisualBuilderService(db=AsyncMock(), hapi_client=hapi)
+
+    await svc._delete_draft_library("http://wintehr.example.org/Library/DraftSeniorCqlbe32a0078903")
+    hapi.delete.assert_awaited_once_with("Library", "DraftSeniorCqlbe32a0078903")
+
+    hapi.delete.reset_mock()
+    await svc._delete_draft_library("http://wintehr.example.org/Library/SeniorCqlV101")
+    await svc._delete_draft_library(None)
+    hapi.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delete_draft_library_failure_is_logged_not_raised():
+    hapi = AsyncMock()
+    hapi.delete = AsyncMock(side_effect=RuntimeError("HAPI down"))
+    svc = VisualBuilderService(db=AsyncMock(), hapi_client=hapi)
+    await svc._delete_draft_library("http://x/Library/DraftAbc123")  # no raise

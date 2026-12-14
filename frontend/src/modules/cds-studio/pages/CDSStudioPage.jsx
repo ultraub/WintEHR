@@ -15,25 +15,21 @@ import {
 } from '@mui/material';
 import {
   Add as AddIcon,
-  Code as CodeIcon,
   Cloud as CloudIcon,
   CloudDownload as DiscoveryIcon,
   VpnKey as CredentialsIcon,
   Dashboard as DashboardIcon,
   BuildCircle as VisualBuilderIcon,
-  ViewModule as TemplateIcon,
   LibraryBooks as ValueSetCatalogIcon,
 } from '@mui/icons-material';
 import ServicesTable from '../pages/ServicesRegistry/ServicesTable';
 import ServiceDetailPanel from '../components/ServiceDetailPanel';
-import BuiltInServiceDialog from '../components/BuiltInServiceDialog';
 import ExternalServiceDialog from '../components/ExternalServiceDialog';
 import DiscoveryImportDialog from '../components/DiscoveryImportDialog';
 import CredentialsManager from './CredentialsManager';
 import MonitoringDashboard from './MonitoringDashboard';
 import ValueSetCatalog from './ValueSetCatalog/ValueSetCatalog';
 import VisualBuilderWizard from '../components/builder/VisualBuilderWizard';
-import TemplateServiceBuilder from '../components/templates/TemplateServiceBuilder';
 
 const CDSStudioPage = () => {
   const [selectedService, setSelectedService] = useState(null);
@@ -44,8 +40,6 @@ const CDSStudioPage = () => {
   // When non-null, the wizard opens in edit mode and seeds from this service
   // via GET /full-edit-state. Cleared on close.
   const [editingService, setEditingService] = useState(null);
-  const [templateBuilderOpen, setTemplateBuilderOpen] = useState(false);
-  const [builtInDialogOpen, setBuiltInDialogOpen] = useState(false);
   const [externalDialogOpen, setExternalDialogOpen] = useState(false);
 
   // Other dialog states
@@ -81,16 +75,6 @@ const CDSStudioPage = () => {
   const handleEditService = (service) => {
     setEditingService(service);
     setVisualBuilderOpen(true);
-  };
-
-  const handleNewTemplateBuilder = () => {
-    setTemplateBuilderOpen(true);
-    handleCloseNewServiceMenu();
-  };
-
-  const handleNewBuiltInService = () => {
-    setBuiltInDialogOpen(true);
-    handleCloseNewServiceMenu();
   };
 
   const handleNewExternalService = () => {
@@ -170,24 +154,6 @@ const CDSStudioPage = () => {
             secondary="Create service with drag-and-drop interface"
           />
         </MenuItem>
-        <MenuItem onClick={handleNewTemplateBuilder}>
-          <ListItemIcon>
-            <TemplateIcon color="secondary" />
-          </ListItemIcon>
-          <ListItemText
-            primary="Template Builder"
-            secondary="Start from pre-built service templates"
-          />
-        </MenuItem>
-        <MenuItem onClick={handleNewBuiltInService}>
-          <ListItemIcon>
-            <CodeIcon />
-          </ListItemIcon>
-          <ListItemText
-            primary="Code Builder"
-            secondary="Write Python code directly"
-          />
-        </MenuItem>
         <MenuItem onClick={handleNewExternalService}>
           <ListItemIcon>
             <CloudIcon />
@@ -237,29 +203,6 @@ const CDSStudioPage = () => {
         }}
         onSuccess={handleServiceCreated}
         existingService={editingService}
-      />
-
-      {/* Template Service Builder */}
-      <Dialog
-        open={templateBuilderOpen}
-        onClose={() => setTemplateBuilderOpen(false)}
-        maxWidth="lg"
-        fullWidth
-        PaperProps={{
-          sx: { height: '90vh' }
-        }}
-      >
-        <TemplateServiceBuilder
-          onClose={() => setTemplateBuilderOpen(false)}
-          onSuccess={handleServiceCreated}
-        />
-      </Dialog>
-
-      {/* Built-in Service Dialog (Code Builder) */}
-      <BuiltInServiceDialog
-        open={builtInDialogOpen}
-        onClose={() => setBuiltInDialogOpen(false)}
-        onSuccess={handleServiceCreated}
       />
 
       {/* External Service Dialog */}

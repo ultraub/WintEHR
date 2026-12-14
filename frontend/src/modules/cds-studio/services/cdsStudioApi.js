@@ -52,10 +52,6 @@ class CDSStudioAPI {
    * Service Creation Operations
    */
 
-  async createBuiltInService(serviceData) {
-    return request('post', `${API_BASE}/services/built-in`, serviceData, 'Failed to create built-in service');
-  }
-
   async createExternalService(serviceData) {
     return request('post', `${API_BASE}/services/external`, serviceData, 'Failed to create external service');
   }

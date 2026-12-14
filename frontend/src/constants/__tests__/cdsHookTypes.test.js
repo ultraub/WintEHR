@@ -9,7 +9,7 @@
  * update both together.
  */
 
-import { CDS_HOOK_TYPE_OPTIONS, CDS_HOOK_TYPES, CDS_HOOK_TYPE_VALUES } from '../cdsHookTypes';
+import { CDS_HOOK_TYPE_OPTIONS, CDS_HOOK_TYPES, CDS_HOOK_TYPE_VALUES, isHookFiredByUi } from '../cdsHookTypes';
 
 const BACKEND_HOOK_TYPES = [
   'patient-view',
@@ -55,5 +55,19 @@ describe('CDS hook types — one list, matching the backend engine', () => {
     for (const other of CDS_HOOK_TYPE_OPTIONS.filter((o) => o.value !== 'medication-prescribe')) {
       expect(other.label).not.toMatch(/deprecated/i);
     }
+  });
+
+  it('knows which hooks a clinical screen actually fires', () => {
+    // Mirrors the fireHook/executeHook call sites: chart open, the order
+    // composer/CPOE, the signing dialog, the medication dialog, and the
+    // imaging report dialog. Add a hook here only when a screen fires it.
+    const fired = CDS_HOOK_TYPE_OPTIONS.filter((o) => o.firedBy).map((o) => o.value).sort();
+    expect(fired).toEqual([
+      'medication-prescribe', 'order-select', 'order-sign', 'patient-view',
+      'report-assist', 'report-create', 'report-review', 'report-sign', 'report-view',
+    ]);
+    expect(isHookFiredByUi('patient-view')).toBe(true);
+    expect(isHookFiredByUi('encounter-start')).toBe(false);
+    expect(isHookFiredByUi('nope')).toBe(false);
   });
 });

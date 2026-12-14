@@ -1,115 +1,148 @@
--- Sample CDS Visual Builder Services
+-- Example CDS Studio services (visual rules).
+--
+-- These are the same five services the Visual Builder wizard offers under
+-- "Start from a template" (frontend/src/modules/cds-studio/components/builder/
+-- starterTemplates.js); keep the two files in step. The condition JSON is the
+-- shape VisualServiceProvider (backend/api/cds_studio/visual_service_provider.py)
+-- evaluates: a group of {dataSource, operator, value, catalogSelection}.
+--
+-- A row alone is not a service: the Studio registry and CDS Hooks discovery
+-- are built from HAPI PlanDefinitions. backend/api/cds_studio/seed_reconcile.py
+-- creates the missing `vb-<service_id>` PlanDefinition for every ACTIVE row at
+-- backend start-up, which is what the deploy step would have done.
 
--- 1. A1C Monitoring for Diabetic Patients
+-- 1. Diabetes screening overdue (patient-view)
 INSERT INTO cds_visual_builder.service_configs (
     service_id, name, description, service_type, category, hook_type,
     conditions, card_config, display_config, prefetch_config,
     status, version, created_by
 ) VALUES (
-    'a1c-monitoring-reminder',
-    'A1C Monitoring Reminder',
-    'Reminds providers when diabetic patients are due for A1C testing',
-    'reminder',
-    'chronic_disease',
+    'diabetes-screening-reminder',
+    'Diabetes Screening Reminder',
+    'Adults aged 35 and over with no HbA1c result in the last three years.',
+    'condition-based',
+    'preventive-care',
     'patient-view',
-    '[{"field": "condition.code", "operator": "contains", "value": "diabetes"}]'::jsonb,
-    '{"summary": "A1C Test Due", "detail": "Patient with diabetes has not had A1C checked in over 3 months", "indicator": "warning"}'::jsonb,
-    '{"icon": "lab", "priority": "medium", "dismissible": true}'::jsonb,
+    '[{"type": "group", "operator": "AND", "conditions": [
+        {"type": "condition", "dataSource": "patient.age", "operator": ">=", "value": 35, "catalogSelection": null},
+        {"type": "condition", "dataSource": "screening.gap", "operator": "olderThanDays", "value": 1095,
+         "catalogSelection": {"code": "4548-4", "display": "Hemoglobin A1c/Hemoglobin.total in Blood", "system": "http://loinc.org"}}
+    ]}]'::jsonb,
+    '{"summary": "Diabetes screening is due",
+      "detail": "This patient is 35 or older and has no HbA1c result in the past three years. USPSTF recommends screening every three years.",
+      "indicator": "info",
+      "source": {"label": "USPSTF: Screening for Prediabetes and Type 2 Diabetes", "url": "https://www.uspreventiveservicestaskforce.org/uspstf/recommendation/screening-for-prediabetes-and-type-2-diabetes"},
+      "suggestions": [{"label": "Order HbA1c", "isRecommended": true, "actions": [{"type": "create", "description": "Order a hemoglobin A1c",
+         "resource": {"resourceType": "ServiceRequest", "intent": "order", "code": {"coding": [{"code": "4548-4", "display": "Hemoglobin A1c/Hemoglobin.total in Blood", "system": "http://loinc.org"}], "text": "Hemoglobin A1c"}}}]}],
+      "links": []}'::jsonb,
+    '{"presentationMode": "inline"}'::jsonb,
     '{"patient": "Patient/{{context.patientId}}"}'::jsonb,
     'ACTIVE', 1, 'system'
-);
+) ON CONFLICT (service_id) DO NOTHING;
 
--- 2. Flu Vaccination Reminder
+-- 2. HbA1c above 9% (patient-view)
 INSERT INTO cds_visual_builder.service_configs (
     service_id, name, description, service_type, category, hook_type,
     conditions, card_config, display_config, prefetch_config,
     status, version, created_by
 ) VALUES (
-    'flu-vaccination-reminder',
-    'Influenza Vaccination Reminder',
-    'Reminds providers to offer flu vaccination during flu season',
-    'reminder',
-    'preventive_care',
+    'a1c-poor-control',
+    'Poorly Controlled Diabetes',
+    'The most recent HbA1c is 9% or higher.',
+    'condition-based',
+    'diagnosis-support',
     'patient-view',
-    '[{"field": "immunization.fluVaccine", "operator": "not_within", "value": "365 days"}]'::jsonb,
-    '{"summary": "Flu Vaccine Recommended", "detail": "Patient has not received influenza vaccination this season", "indicator": "info"}'::jsonb,
-    '{"icon": "vaccine", "priority": "low", "dismissible": true}'::jsonb,
+    '[{"type": "group", "operator": "AND", "conditions": [
+        {"type": "condition", "dataSource": "lab.value", "operator": ">=", "value": 9,
+         "catalogSelection": {"code": "4548-4", "display": "Hemoglobin A1c/Hemoglobin.total in Blood", "system": "http://loinc.org"}}
+    ]}]'::jsonb,
+    '{"summary": "HbA1c is 9% or above",
+      "detail": "The most recent HbA1c is at or above 9%. Review the regimen, adherence and follow-up interval.",
+      "indicator": "warning",
+      "source": {"label": "ADA Standards of Care", "url": "https://diabetesjournals.org/care"},
+      "suggestions": [], "links": []}'::jsonb,
+    '{"presentationMode": "inline"}'::jsonb,
     '{"patient": "Patient/{{context.patientId}}"}'::jsonb,
     'ACTIVE', 1, 'system'
-);
+) ON CONFLICT (service_id) DO NOTHING;
 
--- 3. High-Risk Medication Alert
+-- 3. Hypertension follow-up overdue (patient-view)
 INSERT INTO cds_visual_builder.service_configs (
     service_id, name, description, service_type, category, hook_type,
     conditions, card_config, display_config, prefetch_config,
     status, version, created_by
 ) VALUES (
-    'high-risk-medication-alert',
-    'High-Risk Medication Alert',
-    'Alerts when prescribing high-risk medications to elderly patients',
-    'alert',
-    'medication_safety',
-    'order-select',
-    '[{"field": "patient.age", "operator": ">=", "value": "65"}]'::jsonb,
-    '{"summary": "High-Risk Medication for Elderly", "detail": "This medication is on the Beers Criteria list", "indicator": "critical"}'::jsonb,
-    '{"icon": "warning", "priority": "high", "dismissible": false}'::jsonb,
-    '{"patient": "Patient/{{context.patientId}}"}'::jsonb,
-    'ACTIVE', 1, 'system'
-);
-
--- 4. Blood Pressure Follow-up
-INSERT INTO cds_visual_builder.service_configs (
-    service_id, name, description, service_type, category, hook_type,
-    conditions, card_config, display_config, prefetch_config,
-    status, version, created_by
-) VALUES (
-    'bp-followup-reminder',
-    'Blood Pressure Follow-up Reminder',
-    'Reminds providers to schedule follow-up for elevated BP',
-    'reminder',
-    'chronic_disease',
+    'hypertension-followup',
+    'Hypertension Follow-up Reminder',
+    'Patients with essential hypertension who have not been seen in six months.',
+    'condition-based',
+    'quality-improvement',
     'patient-view',
-    '[{"field": "observation.systolic", "operator": ">=", "value": "140"}]'::jsonb,
-    '{"summary": "Elevated BP - Follow-up Recommended", "detail": "Patient has recent elevated blood pressure readings", "indicator": "warning"}'::jsonb,
-    '{"icon": "heart", "priority": "medium", "dismissible": true}'::jsonb,
+    '[{"type": "group", "operator": "AND", "conditions": [
+        {"type": "condition", "dataSource": "conditions", "operator": "contains", "value": "59621000",
+         "catalogSelection": {"code": "59621000", "display": "Essential hypertension (disorder)", "system": "http://snomed.info/sct"}},
+        {"type": "condition", "dataSource": "encounter.lastDate", "operator": "olderThanDays", "value": 180, "catalogSelection": null}
+    ]}]'::jsonb,
+    '{"summary": "Hypertension follow-up is overdue",
+      "detail": "This patient has essential hypertension on the problem list and no encounter in the last six months.",
+      "indicator": "info",
+      "source": {"label": "2017 ACC/AHA Hypertension Guideline", "url": "https://www.acc.org/guidelines/hypertension"},
+      "suggestions": [], "links": []}'::jsonb,
+    '{"presentationMode": "inline"}'::jsonb,
     '{"patient": "Patient/{{context.patientId}}"}'::jsonb,
     'ACTIVE', 1, 'system'
-);
+) ON CONFLICT (service_id) DO NOTHING;
 
--- 5. Cancer Screening Reminder
+-- 4. CKD stage 3 nephrology referral (patient-view)
 INSERT INTO cds_visual_builder.service_configs (
     service_id, name, description, service_type, category, hook_type,
     conditions, card_config, display_config, prefetch_config,
     status, version, created_by
 ) VALUES (
-    'colorectal-screening-visual',
-    'Colorectal Cancer Screening Reminder',
-    'Reminds providers about colorectal cancer screening for patients 45-75',
-    'reminder',
-    'preventive_care',
+    'ckd-nephrology-referral',
+    'CKD Stage 3 Nephrology Referral',
+    'Patients with chronic kidney disease stage 3 on the problem list.',
+    'condition-based',
+    'diagnosis-support',
     'patient-view',
-    '[{"field": "patient.age", "operator": "between", "value": ["45", "75"]}]'::jsonb,
-    '{"summary": "Colorectal Cancer Screening Due", "detail": "Patient is due for colorectal cancer screening", "indicator": "info"}'::jsonb,
-    '{"icon": "screening", "priority": "medium", "dismissible": true}'::jsonb,
+    '[{"type": "group", "operator": "AND", "conditions": [
+        {"type": "condition", "dataSource": "conditions", "operator": "contains", "value": "433144002",
+         "catalogSelection": {"code": "433144002", "display": "Chronic kidney disease stage 3 (disorder)", "system": "http://snomed.info/sct"}}
+    ]}]'::jsonb,
+    '{"summary": "Consider nephrology referral",
+      "detail": "Chronic kidney disease stage 3 is on the problem list. KDIGO suggests nephrology involvement when eGFR is below 30 or declining rapidly; review trajectory and albuminuria.",
+      "indicator": "info",
+      "source": {"label": "KDIGO 2024 CKD Guideline", "url": "https://kdigo.org/guidelines/ckd-evaluation-and-management/"},
+      "suggestions": [{"label": "Refer to nephrology", "isRecommended": true, "actions": [{"type": "create", "description": "Nephrology referral",
+         "resource": {"resourceType": "ServiceRequest", "intent": "order", "code": {"text": "Referral to nephrology"}}}]}],
+      "links": []}'::jsonb,
+    '{"presentationMode": "inline"}'::jsonb,
     '{"patient": "Patient/{{context.patientId}}"}'::jsonb,
     'ACTIVE', 1, 'system'
-);
+) ON CONFLICT (service_id) DO NOTHING;
 
--- 6. Opioid Prescribing Alert
+-- 5. Elderly prescribing check (medication-prescribe)
 INSERT INTO cds_visual_builder.service_configs (
     service_id, name, description, service_type, category, hook_type,
     conditions, card_config, display_config, prefetch_config,
     status, version, created_by
 ) VALUES (
-    'opioid-prescribing-alert',
-    'Opioid Prescribing Safety Alert',
-    'Provides guidance when prescribing opioids',
-    'alert',
-    'medication_safety',
-    'order-sign',
-    '[{"field": "medication.class", "operator": "equals", "value": "opioid"}]'::jsonb,
-    '{"summary": "Opioid Prescribing - Safety Check", "detail": "Check PDMP and review patient risk factors before prescribing", "indicator": "warning"}'::jsonb,
-    '{"icon": "alert", "priority": "high", "dismissible": false}'::jsonb,
+    'elderly-medication-safety',
+    'Elderly Medication Safety',
+    'Fires when prescribing for a patient aged 65 or over who already takes medication.',
+    'condition-based',
+    'medication-safety',
+    'medication-prescribe',
+    '[{"type": "group", "operator": "AND", "conditions": [
+        {"type": "condition", "dataSource": "patient.age", "operator": ">=", "value": 65, "catalogSelection": null},
+        {"type": "condition", "dataSource": "medications", "operator": "exists", "value": "", "catalogSelection": null}
+    ]}]'::jsonb,
+    '{"summary": "Check the Beers Criteria before prescribing",
+      "detail": "This patient is 65 or older and already takes medication. Check the new drug against the AGS Beers Criteria and the current list for interactions.",
+      "indicator": "warning",
+      "source": {"label": "AGS Beers Criteria", "url": "https://www.americangeriatrics.org/programs/beers-criteria"},
+      "suggestions": [], "links": []}'::jsonb,
+    '{"presentationMode": "inline"}'::jsonb,
     '{"patient": "Patient/{{context.patientId}}"}'::jsonb,
     'ACTIVE', 1, 'system'
-);
+) ON CONFLICT (service_id) DO NOTHING;

@@ -343,6 +343,31 @@ class TestValidateCQL:
         names = {p["name"] for p in called_body["parameter"]}
         assert names == {"expression", "subject"}
 
+    @pytest.mark.asyncio
+    async def test_full_library_validation_deletes_its_scratch_library(self):
+        """Every Validate click uploaded a `ValidateProbe<hash>` Library and
+        left it in HAPI (dev had hundreds). The probe is deleted after the
+        compile, whether the compile passed or failed."""
+        bridge = CQLBridge(hapi_base_url="http://hapi.test/fhir")
+        library = "library Probe version '0.0.1'\nusing FHIR version '4.0.1'\ndefine Applicability: true"
+
+        with patch("api.cds_hooks.cql_dev_helper.upload_dev_library", new=AsyncMock(return_value=("ValidateProbeabc123", "http://x/Library/ValidateProbeabc123"))), \
+             patch.object(bridge, "_post_operation", new=AsyncMock(return_value={"resourceType": "Library"})), \
+             patch.object(bridge, "_delete_resource", new=AsyncMock()) as deleted:
+            result = await bridge.validate_cql(library)
+        assert result.ok is True
+        deleted.assert_awaited_once_with("Library", "ValidateProbeabc123")
+
+        bad = MagicMock(spec=httpx.Response)
+        bad.status_code = 500
+        bad.json.return_value = {"resourceType": "OperationOutcome", "issue": [{"severity": "error", "diagnostics": "boom"}]}
+        with patch("api.cds_hooks.cql_dev_helper.upload_dev_library", new=AsyncMock(return_value=("ValidateProbedef456", "http://x/Library/ValidateProbedef456"))), \
+             patch.object(bridge, "_post_operation", new=AsyncMock(side_effect=httpx.HTTPStatusError("500", request=MagicMock(), response=bad))), \
+             patch.object(bridge, "_delete_resource", new=AsyncMock()) as deleted:
+            result = await bridge.validate_cql(library)
+        assert result.ok is False
+        deleted.assert_awaited_once_with("Library", "ValidateProbedef456")
+
 
 class TestLooksLikeFullLibrary:
 
