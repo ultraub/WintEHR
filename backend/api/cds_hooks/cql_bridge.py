@@ -699,8 +699,8 @@ class CQLBridge:
         response = await self._post_operation(f"/Library/{library_id}/$evaluate", params)
         elapsed_ms = (time.monotonic() - start) * 1000.0
         values, error = parse_evaluate_response(response)
-        logger.info("$evaluate library=%s subject=%s elapsed=%.0fms defines=%d error=%s",
-                    library_id, subject_ref, elapsed_ms, len(values), bool(error))
+        logger.info("$evaluate library=%s elapsed=%.0fms defines=%d error=%s",
+                    library_id, elapsed_ms, len(values), bool(error))
         return EvaluateResult(values=values, error=error, raw_response=response, elapsed_ms=elapsed_ms)
 
     async def _post_operation(self, path: str, body: Dict[str, Any]) -> Dict[str, Any]:
