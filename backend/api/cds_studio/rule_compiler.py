@@ -51,6 +51,13 @@ _DATE: Dict[str, str] = {
 }
 _CLINICAL_STATUS = {"Condition", "AllergyIntolerance"}
 
+# Kinds whose code filter goes into the where clause instead of the retrieve.
+# HAPI 8.8.0-1's CQL engine turns `[MedicationRequest: "code"]` into a fetch
+# of every MedicationRequest on the server and filters in memory: 7 s on
+# wintehrdev against 55 ms for the bare retrieve, while the coded retrieve is
+# the fast form for every other kind (docs/design/CDS_RULE_ENGINE.md §8).
+_CODE_IN_WHERE = {"MedicationRequest": "medication", "MedicationStatement": "medication"}
+
 _PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
 
 
@@ -171,8 +178,13 @@ class _Compiler:
 
     def _emit_set(self, name: str, ev: EventSet) -> None:
         term = self._terminology[name]
-        retrieve = f"[{ev.kind}: {term}]" if term else f"[{ev.kind}]"
         clauses: List[str] = []
+        if term and ev.kind in _CODE_IN_WHERE:
+            retrieve = f"[{ev.kind}]"
+            concept = f"FHIRHelpers.ToConcept(X.{_CODE_IN_WHERE[ev.kind]} as FHIR.CodeableConcept)"
+            clauses.append(f"{concept} in {term}" if ev.codes and ev.codes.valueset else f"{concept} ~ {term}")
+        else:
+            retrieve = f"[{ev.kind}: {term}]" if term else f"[{ev.kind}]"
         statuses = list(ev.status)
         if ev.context == "draft-orders":
             statuses = ["draft"]

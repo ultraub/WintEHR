@@ -238,6 +238,26 @@ the answer is caching compiled ELM per Library, not a second engine.
    Rejected: asking the author for a unit with no default (friction and
    typos) and comparing bare numbers (silently wrong across units).
 
+### Coded MedicationRequest retrieves (phase 2 finding)
+
+`[MedicationRequest: "code"]` is pathological on HAPI 8.8.0-1: the engine
+fetches every MedicationRequest on the server and filters in memory. Measured
+on wintehrdev, one patient with 3 orders, 10,195 on the server, warm:
+
+| Shape | Time |
+|---|---|
+| `[MedicationRequest]` | 55 ms |
+| `[MedicationRequest: "code"]` | 7,100 ms |
+| `[MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "code"` | 80 ms |
+| `[Observation: "code"]`, `[Condition: "code"]`, every other kind | 50–90 ms |
+
+The coded retrieve is the fast form for every other kind, so the compiler
+moves the code filter into the where clause for `MedicationRequest` and
+`MedicationStatement` only (`_CODE_IN_WHERE` in `rule_compiler.py`). The
+same measurement found a hidden cost of the `$apply` bridge's 30 s timeout:
+the Test step reports it as a blank "Execution error", and one such run drove
+HAPI into its 3 GB heap limit. Keep a time budget per rule in mind for phase 3.
+
 ## Status
 
 | Phase | State | Where |

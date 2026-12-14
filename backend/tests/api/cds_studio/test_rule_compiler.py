@@ -106,7 +106,7 @@ def test_code_filters_declare_terminology_once_per_system():
     assert 'valueset "Statins ValueSet": \'http://example.org/vs/statins\'' in cql
     d = _defines(cql)
     assert d["HTN"] == '[Condition: "HTN codes"] X where exists (X.clinicalStatus.coding SC where SC.code in { \'active\' })'
-    assert d["Statins"] == '[MedicationRequest: "Statins ValueSet"] X where X.status in { \'active\' }'
+    assert d["Statins"] == '[MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) in "Statins ValueSet" and X.status in { \'active\' }'
     assert d["Applicability"] == 'exists "HTN" and not exists "Statins"'
 
 
@@ -284,3 +284,18 @@ def test_duplicate_labels_get_numbered():
 ])
 def test_short_label(display, expected):
     assert short_label(display) == expected
+
+
+def test_medication_codes_filter_in_the_where_clause_not_the_retrieve():
+    """[MedicationRequest: code] makes HAPI's engine fetch every order on the server (7 s on dev);
+    the bare retrieve with the code match in the where clause runs in milliseconds. Other kinds keep the coded retrieve."""
+    rx = "http://www.nlm.nih.gov/research/umls/rxnorm"
+    rule = _rule(sets={
+        "ACEi": {"kind": "MedicationRequest", "codes": {"codes": [{"system": rx, "code": "314076"}, {"system": rx, "code": "29046"}]}, "status": ["active"]},
+        "One": {"kind": "MedicationStatement", "codes": {"codes": [{"system": rx, "code": "314076"}]}},
+        "K": {"kind": "Observation", "codes": {"codes": [{"system": "http://loinc.org", "code": "2823-3"}]}},
+    }, named={}, when={"exists": "ACEi"})
+    d = _defines(compile_rule(rule, service_id="x", hook_type="patient-view").cql)
+    assert d["ACEi"] == '[MedicationRequest] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "ACEi codes" and X.status in { \'active\' }'
+    assert d["One"] == '[MedicationStatement] X where FHIRHelpers.ToConcept(X.medication as FHIR.CodeableConcept) ~ "One code"'
+    assert d["K"] == '[Observation: "K code"] X'
