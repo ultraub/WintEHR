@@ -360,7 +360,7 @@ hapi.fhir.allow_external_references: true
 hapi.fhir.allow_multiple_delete: true
 hapi.fhir.allow_cascading_deletes: true
 hapi.fhir.cors.allowed_origin: "*"
-hapi.fhir.default_page_size: 20
+hapi.fhir.default_page_size: 200   # CQL retrieves page through every match; see docker-compose.yml
 hapi.fhir.max_page_size: 500
 ```
 
