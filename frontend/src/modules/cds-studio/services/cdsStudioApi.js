@@ -7,6 +7,8 @@
 import api from '../../../services/api';
 
 const API_BASE = '/api/cds-studio';
+// Mirrors `le=200` on GET /api/cds-studio/value-sets (backend/api/cds_studio/router.py).
+export const VALUE_SET_PAGE = 200;
 
 /**
  * Issue a request through the shared axios client (auth header injected by
@@ -162,6 +164,20 @@ class CDSStudioAPI {
    * ValueSet Composer Operations (Phase 2). These talk directly to the
    * cds-studio router's value-sets sub-resource.
    */
+
+  /**
+   * Every ValueSet in the catalog. The list endpoint caps `limit` at
+   * VALUE_SET_PAGE (a larger value is a 422, not a clamp), so this pages
+   * until a short page comes back.
+   */
+  async listAllValueSets() {
+    const all = [];
+    for (let skip = 0; ; skip += VALUE_SET_PAGE) {
+      const page = await this.listValueSets({ limit: VALUE_SET_PAGE, skip });
+      all.push(...(page || []));
+      if (!page || page.length < VALUE_SET_PAGE) return all;
+    }
+  }
 
   async listValueSets({ search, createdBy, limit = 50, skip = 0 } = {}) {
     const params = new URLSearchParams();
