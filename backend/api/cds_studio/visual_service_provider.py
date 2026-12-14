@@ -35,6 +35,9 @@ class VisualServiceProvider:
     - Supports complex nested conditions (AND, OR, NOT)
     """
 
+    # Page size for set-valued searches (conditions, medications, allergies).
+    MAX_SET_RESULTS = 500
+
     def __init__(self, db: AsyncSession):
         self.db = db
         self.hapi_client = HAPIFHIRClient()
@@ -252,11 +255,21 @@ class VisualServiceProvider:
     async def _search_cached(
         self, resource_type: str, params: Dict[str, str]
     ) -> Dict[str, Any]:
-        """Search FHIR resources with per-execution caching"""
+        """Search FHIR resources with per-execution caching.
+
+        A set-valued source (conditions, medications, allergies) must see the
+        whole list: HAPI's default page is 20, and a Synthea adult easily has
+        more active problems than that, so a rule on "CKD stage 3" missed a
+        patient whose stage-3 condition sat on page two (B22). Point lookups
+        pass their own `_count` (most recent lab, vital, encounter).
+        """
+        if "_count" not in params:
+            params = {**params, "_count": str(self.MAX_SET_RESULTS)}
         cache_key = f"{resource_type}?{'&'.join(f'{k}={v}' for k, v in sorted(params.items()))}"
         if cache_key not in self._cache:
             self._cache[cache_key] = await self.hapi_client.search(resource_type, params)
         return self._cache[cache_key]
+
 
     def _extract_display_names(
         self, bundle: Dict[str, Any], code_paths: List[str]
