@@ -104,7 +104,10 @@ export const formatStructuredDosage = (dosageInstruction) => {
     const unit = doseAndRate.doseQuantity.unit && doseAndRate.doseQuantity.unit !== 'dose' 
       ? doseAndRate.doseQuantity.unit 
       : '';
-    parts.push(unit ? `${value} ${unit}` : value.toString());
+    // A bare count of 1 (Synthea's "1" with no unit) adds nothing to
+    // "once daily"; a larger bare count is a number of doses.
+    if (unit) parts.push(`${value} ${unit}`);
+    else if (value !== 1) parts.push(`${value} doses`);
   } else if (doseAndRate?.doseRange?.low?.value) {
     const lowValue = doseAndRate.doseRange.low.value;
     const highValue = doseAndRate.doseRange.high?.value;
@@ -143,7 +146,7 @@ export const formatStructuredDosage = (dosageInstruction) => {
     }
   }
   
-  return parts.length > 0 ? parts.join(', ') : null;
+  return parts.length > 0 ? parts.join(' ') : null;
 };
 
 /**

@@ -89,7 +89,9 @@ import { useEffectiveSections } from '../useEffectiveSections';
 import HostedSectionPanel from '../HostedSectionPanel';
 import { useClinicalWorkflow } from '../../../../contexts/ClinicalWorkflowContext';
 import { useMedicationResolver } from '../../../../core/fhir/hooks/useMedicationResolver';
-import { getMedicationName } from '../../../../core/fhir/utils/medicationDisplayUtils';
+import { getMedicationName, getMedicationDosageDisplay } from '../../../../core/fhir/utils/medicationDisplayUtils';
+import ResourceDetailDialog from '../../shared/display/ResourceDetailDialog';
+import { carePlanLabel } from '../../shared/display/resourceDetailFields';
 import { fhirClient } from '../../../../core/fhir/services/fhirClient';
 import ResourceDataGrid from '../../../common/ResourceDataGrid';
 import ConditionDialogEnhanced from '../dialogs/ConditionDialogEnhanced';
@@ -442,6 +444,7 @@ const ChartReviewTabOptimized = ({
   const [composerOpen, setComposerOpen] = useState(false);
   const [composerInitialTab, setComposerInitialTab] = useState('med');
 
+
   // Handler functions - memoized to prevent re-renders
   const handleOpenDialog = useCallback((type, resource = null) => {
     // New-medication and new-immunization originate in the composer
@@ -461,6 +464,22 @@ const ChartReviewTabOptimized = ({
     setOpenDialogs(prev => ({ ...prev, [type]: false }));
     setSelectedResource(null);
   }, []);
+
+  // The read-only detail view. A card's body opens it for any section;
+  // its Edit button hands off to the type's edit dialog where one exists.
+  const [detailResource, setDetailResource] = useState(null);
+  const handleOpenDetail = useCallback((resource) => setDetailResource(resource), []);
+  const detailEditKey = detailResource ? DETAIL_EDIT_KEYS[detailResource.resourceType] : null;
+  const handleEditFromDetail = useCallback(() => {
+    const resource = detailResource;
+    setDetailResource(null);
+    handleOpenDialog(DETAIL_EDIT_KEYS[resource.resourceType], resource);
+  }, [detailResource, handleOpenDialog]);
+  // Care plans and documents are created by their dialogs, which write to
+  // HAPI themselves and publish an event; this only asks the caches to refresh.
+  const handleChildCreated = useCallback(() => {
+    if (patientId) window.dispatchEvent(new CustomEvent('fhir-resources-updated', { detail: { patientId } }));
+  }, [patientId]);
   
   const { updateResource, addResource } = useFHIRResource();
   
@@ -634,6 +653,7 @@ const ChartReviewTabOptimized = ({
                                 <EnhancedConditionCard
                                   condition={condition}
                                   onEdit={() => handleOpenDialog('condition', condition)}
+                                  onView={() => handleOpenDetail(condition)}
                                   isAlternate={index % 2 === 1}  // For alternating rows
                                 />
                               </React.Fragment>
@@ -729,6 +749,7 @@ const ChartReviewTabOptimized = ({
                                 key={medication.id}
                                 medication={medication}
                                 onEdit={() => handleOpenDialog('medication', medication)}
+                                onView={() => handleOpenDetail(medication)}
                                 isAlternate={index % 2 === 1}  // For alternating rows
                                 onNavigateToTab={onNavigateToTab}
                                 resolvedName={getMedicationDisplay(medication)}
@@ -833,6 +854,7 @@ const ChartReviewTabOptimized = ({
                                   key={allergy.id}
                                   allergy={allergy}
                                   onEdit={() => handleOpenDialog('allergy', allergy)}
+                                  onView={() => handleOpenDetail(allergy)}
                                   isAlternate={index % 2 === 1}  // For alternating rows
                                 />
                               ))}
@@ -920,6 +942,7 @@ const ChartReviewTabOptimized = ({
                                 key={immunization.id}
                                 immunization={immunization}
                                 onEdit={() => handleOpenDialog('immunization', immunization)}
+                                onView={() => handleOpenDetail(immunization)}
                                 isAlternate={index % 2 === 1}  // For alternating rows
                               />
                             ))}
@@ -1007,6 +1030,7 @@ const ChartReviewTabOptimized = ({
                                 key={procedure.id}
                                 procedure={procedure}
                                 onEdit={() => handleOpenDialog('procedure', procedure)}
+                                onView={() => handleOpenDetail(procedure)}
                                 isAlternate={procedure.id.charCodeAt(procedure.id.length - 1) % 2 === 1}  // Stable alternating based on ID
                               />
                             ))}
@@ -1093,7 +1117,7 @@ const ChartReviewTabOptimized = ({
                               <EnhancedCarePlanCard
                                 key={carePlan.id}
                                 carePlan={carePlan}
-                                onEdit={() => handleOpenDialog('carePlan', carePlan)}
+                                onView={() => handleOpenDetail(carePlan)}
                                 isAlternate={carePlan.id.charCodeAt(carePlan.id.length - 1) % 2 === 1}  // Stable alternating based on ID
                               />
                             ))}
@@ -1180,7 +1204,7 @@ const ChartReviewTabOptimized = ({
                               <EnhancedDocumentCard
                                 key={document.id}
                                 document={document}
-                                onEdit={() => handleOpenDialog('document', document)}
+                                onView={() => handleOpenDetail(document)}
                                 isAlternate={index % 2 === 1}  // For alternating rows
                               />
                             ))}
@@ -1432,6 +1456,7 @@ const ChartReviewTabOptimized = ({
         open={openDialogs.medication}
         onClose={() => handleCloseDialog('medication')}
         medication={selectedResource}
+        mode={selectedResource ? 'edit' : 'prescribe'}
         patientId={patientId}
         onSave={handleResourceSaved}
       />
@@ -1477,7 +1502,7 @@ const ChartReviewTabOptimized = ({
         onClose={() => handleCloseDialog('carePlan')}
         carePlan={selectedResource}
         patientId={patientId}
-        onSave={handleResourceSaved}
+        onSaved={handleChildCreated}
       />
       
       <DocumentReferenceDialog
@@ -1485,14 +1510,30 @@ const ChartReviewTabOptimized = ({
         onClose={() => handleCloseDialog('document')}
         document={selectedResource}
         patientId={patientId}
-        onSave={handleResourceSaved}
+        onSaved={handleChildCreated}
+      />
+
+      <ResourceDetailDialog
+        resource={detailResource}
+        open={Boolean(detailResource)}
+        onClose={() => setDetailResource(null)}
+        onEdit={detailEditKey ? handleEditFromDetail : undefined}
       />
     </Box>
   );
 };
 
+// Resource types whose detail view can hand off to an edit dialog.
+const DETAIL_EDIT_KEYS = {
+  Condition: 'condition',
+  MedicationRequest: 'medication',
+  AllergyIntolerance: 'allergy',
+  Immunization: 'immunization',
+  Procedure: 'procedure',
+};
+
 // Enhanced card components with professional styling
-const EnhancedConditionCard = ({ condition, onEdit, isAlternate = false }) => {
+const EnhancedConditionCard = ({ condition, onEdit, onView, isAlternate = false }) => {
   const theme = useTheme();
   const severity = condition.severity?.coding?.[0]?.display || condition.severity?.text || null;
   const stage = condition.stage?.[0]?.summary?.coding?.[0]?.display || condition.stage?.[0]?.summary?.text || null;
@@ -1566,7 +1607,9 @@ const EnhancedConditionCard = ({ condition, onEdit, isAlternate = false }) => {
   return (
     <Paper
       elevation={0}
+      onClick={onView}
       sx={{
+        cursor: onView ? 'pointer' : undefined,
         px: 1,
         py: 1.25,
         border: 'none',
@@ -1633,15 +1676,17 @@ const EnhancedConditionCard = ({ condition, onEdit, isAlternate = false }) => {
           )}
         </Box>
 
-        <IconButton size="small" onClick={onEdit} sx={{ ml: 1, flexShrink: 0 }}>
-          <EditIcon fontSize="small" />
-        </IconButton>
+        {onEdit && (
+          <IconButton size="small" aria-label="Edit" onClick={(e) => { e.stopPropagation(); onEdit(e); }} sx={{ ml: 1, flexShrink: 0 }}>
+            <EditIcon fontSize="small" />
+          </IconButton>
+        )}
       </Stack>
     </Paper>
   );
 };
 
-const EnhancedMedicationCard = ({ medication, onEdit, isAlternate = false, onNavigateToTab, resolvedName }) => {
+const EnhancedMedicationCard = ({ medication, onEdit, onView, isAlternate = false, onNavigateToTab, resolvedName }) => {
   const theme = useTheme();
   const medicationDisplay = resolvedName || getMedicationName(medication);
   const dosage = medication.dosageInstruction?.[0];
@@ -1677,8 +1722,10 @@ const EnhancedMedicationCard = ({ medication, onEdit, isAlternate = false, onNav
   );
 
   // Build dosage text
-  const dosageText = dosage && (dosage.text ||
-    `${dosage.doseAndRate?.[0]?.doseQuantity?.value || ''} ${dosage.doseAndRate?.[0]?.doseQuantity?.unit || ''} ${dosage.timing?.repeat?.frequency ? `${dosage.timing.repeat.frequency}x daily` : ''}`.trim());
+  // The same wording the detail view and the Pharmacy tab use ("once
+  // daily", not "1 1x daily").
+  const structuredDosage = getMedicationDosageDisplay(medication);
+  const dosageText = dosage && (dosage.text || (structuredDosage !== 'No dosage information' ? structuredDosage : null));
 
   const routeText = dosage?.route && (dosage.route.text || dosage.route.coding?.[0]?.display);
 
@@ -1706,7 +1753,9 @@ const EnhancedMedicationCard = ({ medication, onEdit, isAlternate = false, onNav
   return (
     <Paper
       elevation={0}
+      onClick={onView}
       sx={{
+        cursor: onView ? 'pointer' : undefined,
         px: 1,
         py: 1.25,
         border: 'none',
@@ -1772,18 +1821,18 @@ const EnhancedMedicationCard = ({ medication, onEdit, isAlternate = false, onNav
         </Box>
 
         <Stack direction="row" spacing={0.5} sx={{ ml: 1, flexShrink: 0 }}>
-          <IconButton size="small" onClick={onEdit}>
+          <IconButton size="small" aria-label="Edit" onClick={(e) => { e.stopPropagation(); onEdit(e); }}>
             <EditIcon fontSize="small" />
           </IconButton>
           {onNavigateToTab && (
             <Tooltip title="View in Pharmacy">
               <IconButton
                 size="small"
-                onClick={() => navigateToTab(onNavigateToTab, TAB_IDS.PHARMACY, {
+                onClick={(e) => { e.stopPropagation(); navigateToTab(onNavigateToTab, TAB_IDS.PHARMACY, {
                   resourceId: medication.id,
                   resourceType: 'MedicationRequest',
                   action: 'view'
-                })}
+                }); }}
               >
                 <PharmacyIcon fontSize="small" />
               </IconButton>
@@ -1795,7 +1844,7 @@ const EnhancedMedicationCard = ({ medication, onEdit, isAlternate = false, onNav
   );
 };
 
-const EnhancedAllergyCard = ({ allergy, onEdit, isAlternate = false }) => {
+const EnhancedAllergyCard = ({ allergy, onEdit, onView, isAlternate = false }) => {
   const theme = useTheme();
   
   // Debug logging to catch the issue
@@ -1886,7 +1935,9 @@ const EnhancedAllergyCard = ({ allergy, onEdit, isAlternate = false }) => {
   return (
     <Paper
       elevation={0}
+      onClick={onView}
       sx={{
+        cursor: onView ? 'pointer' : undefined,
         px: 1,
         py: 1.25,
         border: 'none',
@@ -1952,15 +2003,17 @@ const EnhancedAllergyCard = ({ allergy, onEdit, isAlternate = false }) => {
           )}
         </Box>
 
-        <IconButton size="small" onClick={onEdit} sx={{ ml: 1, flexShrink: 0 }}>
-          <EditIcon fontSize="small" />
-        </IconButton>
+        {onEdit && (
+          <IconButton size="small" aria-label="Edit" onClick={(e) => { e.stopPropagation(); onEdit(e); }} sx={{ ml: 1, flexShrink: 0 }}>
+            <EditIcon fontSize="small" />
+          </IconButton>
+        )}
       </Stack>
     </Paper>
   );
 };
 
-const EnhancedImmunizationCard = ({ immunization, onEdit, isAlternate = false }) => {
+const EnhancedImmunizationCard = ({ immunization, onEdit, onView, isAlternate = false }) => {
   const theme = useTheme();
   const vaccineDisplay = immunization.vaccineCode?.text || 
                         immunization.vaccineCode?.coding?.[0]?.display || 
@@ -1987,12 +2040,15 @@ const EnhancedImmunizationCard = ({ immunization, onEdit, isAlternate = false })
   const subtitleParts = [dateDisplay, doseInfo, siteDisplay].filter(Boolean);
 
   // Line 3: manufacturer · lot number
-  const tertiaryParts = [manufacturerDisplay, lotNumber && `Lot: ${lotNumber}`].filter(Boolean);
+  const locationDisplay = immunization.location?.display || null;
+  const tertiaryParts = [locationDisplay, manufacturerDisplay, lotNumber && `Lot: ${lotNumber}`].filter(Boolean);
 
   return (
     <Paper
       elevation={0}
+      onClick={onView}
       sx={{
+        cursor: onView ? 'pointer' : undefined,
         px: 1,
         py: 1.25,
         border: 'none',
@@ -2042,15 +2098,17 @@ const EnhancedImmunizationCard = ({ immunization, onEdit, isAlternate = false })
           )}
         </Box>
 
-        <IconButton size="small" onClick={onEdit} sx={{ ml: 1, flexShrink: 0 }}>
-          <EditIcon fontSize="small" />
-        </IconButton>
+        {onEdit && (
+          <IconButton size="small" aria-label="Edit" onClick={(e) => { e.stopPropagation(); onEdit(e); }} sx={{ ml: 1, flexShrink: 0 }}>
+            <EditIcon fontSize="small" />
+          </IconButton>
+        )}
       </Stack>
     </Paper>
   );
 };
 
-const EnhancedProcedureCard = ({ procedure, onEdit, isAlternate = false }) => {
+const EnhancedProcedureCard = ({ procedure, onEdit, onView, isAlternate = false }) => {
   const theme = useTheme();
   const procedureDisplay = procedure.code?.text || 
                           procedure.code?.coding?.[0]?.display || 
@@ -2084,12 +2142,15 @@ const EnhancedProcedureCard = ({ procedure, onEdit, isAlternate = false }) => {
   const subtitleParts = [dateDisplay, performerDisplay, bodySiteDisplay].filter(Boolean);
 
   // Line 3: outcome · reason
-  const tertiaryParts = [outcomeDisplay, reasonDisplay].filter(Boolean);
+  const locationDisplay = procedure.location?.display || null;
+  const tertiaryParts = [locationDisplay, outcomeDisplay, reasonDisplay].filter(Boolean);
 
   return (
     <Paper
       elevation={0}
+      onClick={onView}
       sx={{
+        cursor: onView ? 'pointer' : undefined,
         px: 1,
         py: 1.25,
         border: 'none',
@@ -2139,18 +2200,20 @@ const EnhancedProcedureCard = ({ procedure, onEdit, isAlternate = false }) => {
           )}
         </Box>
 
-        <IconButton size="small" onClick={onEdit} sx={{ ml: 1, flexShrink: 0 }}>
-          <EditIcon fontSize="small" />
-        </IconButton>
+        {onEdit && (
+          <IconButton size="small" aria-label="Edit" onClick={(e) => { e.stopPropagation(); onEdit(e); }} sx={{ ml: 1, flexShrink: 0 }}>
+            <EditIcon fontSize="small" />
+          </IconButton>
+        )}
       </Stack>
     </Paper>
   );
 };
 
-const EnhancedCarePlanCard = ({ carePlan, onEdit, isAlternate = false }) => {
+const EnhancedCarePlanCard = ({ carePlan, onEdit, onView, isAlternate = false }) => {
   const theme = useTheme();
-  const title = carePlan.title || carePlan.category?.[0]?.text || 
-                carePlan.category?.[0]?.coding?.[0]?.display || 'Care Plan';
+  // Synthea plans carry no title; the clinical category is their name.
+  const title = carePlanLabel(carePlan);
   const status = carePlan.status;
   const isActive = status === 'active';
   
@@ -2181,7 +2244,9 @@ const EnhancedCarePlanCard = ({ carePlan, onEdit, isAlternate = false }) => {
   return (
     <Paper
       elevation={0}
+      onClick={onView}
       sx={{
+        cursor: onView ? 'pointer' : undefined,
         px: 1,
         py: 1.25,
         border: 'none',
@@ -2231,15 +2296,17 @@ const EnhancedCarePlanCard = ({ carePlan, onEdit, isAlternate = false }) => {
           )}
         </Box>
 
-        <IconButton size="small" onClick={onEdit} sx={{ ml: 1, flexShrink: 0 }}>
-          <EditIcon fontSize="small" />
-        </IconButton>
+        {onEdit && (
+          <IconButton size="small" aria-label="Edit" onClick={(e) => { e.stopPropagation(); onEdit(e); }} sx={{ ml: 1, flexShrink: 0 }}>
+            <EditIcon fontSize="small" />
+          </IconButton>
+        )}
       </Stack>
     </Paper>
   );
 };
 
-const EnhancedDocumentCard = ({ document, onEdit, isAlternate = false }) => {
+const EnhancedDocumentCard = ({ document, onEdit, onView, isAlternate = false }) => {
   const theme = useTheme();
   const title = document.description || document.type?.text || 
                 document.type?.coding?.[0]?.display || 'Clinical Document';
@@ -2260,13 +2327,11 @@ const EnhancedDocumentCard = ({ document, onEdit, isAlternate = false }) => {
   const dateDisplay = formatClinicalDate(document.date, 'withTime', null);
   const authorDisplay = document.author?.[0]?.display || null;
   const attachment = document.content?.[0]?.attachment;
-  const contentInfo = attachment ? (
-    `${attachment.contentType || 'Unknown'}${attachment.size ? ` ${Math.round(attachment.size / 1024)} KB` : ''}`
-  ) : null;
-  const encounterDisplay = document.context?.encounter?.[0]?.display ||
-                           (document.context?.encounter?.[0] ? 'Related encounter' : null);
+  // The mime type is for the icon, not the reader; a size is worth a word.
+  const contentInfo = attachment?.size ? `${Math.round(attachment.size / 1024)} KB` : null;
+  const encounterDisplay = document.context?.encounter?.[0]?.display || null;
 
-  // Line 2: date · author · content type + size
+  // Line 2: date · author · size
   const subtitleParts = [dateDisplay, authorDisplay, contentInfo].filter(Boolean);
 
   // Line 3: encounter reference
@@ -2275,7 +2340,9 @@ const EnhancedDocumentCard = ({ document, onEdit, isAlternate = false }) => {
   return (
     <Paper
       elevation={0}
+      onClick={onView}
       sx={{
+        cursor: onView ? 'pointer' : undefined,
         px: 1,
         py: 1.25,
         border: 'none',
@@ -2325,9 +2392,11 @@ const EnhancedDocumentCard = ({ document, onEdit, isAlternate = false }) => {
           )}
         </Box>
 
-        <IconButton size="small" onClick={onEdit} sx={{ ml: 1, flexShrink: 0 }}>
-          <EditIcon fontSize="small" />
-        </IconButton>
+        {onEdit && (
+          <IconButton size="small" aria-label="Edit" onClick={(e) => { e.stopPropagation(); onEdit(e); }} sx={{ ml: 1, flexShrink: 0 }}>
+            <EditIcon fontSize="small" />
+          </IconButton>
+        )}
       </Stack>
     </Paper>
   );

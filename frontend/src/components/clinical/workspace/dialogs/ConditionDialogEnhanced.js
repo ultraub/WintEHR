@@ -196,6 +196,11 @@ const useConditionSearch = (searchTerm) => {
   return { loading, options };
 };
 
+import { mergeEdit } from '../../../../utils/fhirEditMerge';
+
+// The optional fields this form owns: cleared in the form means removed.
+const CONDITION_FORM_FIELDS = ['severity', 'onsetDateTime', 'abatementDateTime', 'note', 'bodySite', 'stage'];
+
 const ConditionDialogEnhanced = ({
   open,
   onClose,
@@ -436,15 +441,18 @@ const ConditionDialogEnhanced = ({
             }
           }]
         }),
-        recordedDate: new Date().toISOString(),
-        recorder: {
+        // An edit keeps who recorded it and when; only a new condition is
+        // recorded now by the signed-in user.
+        recordedDate: condition?.recordedDate || new Date().toISOString(),
+        recorder: condition?.recorder || {
           reference: `Practitioner/${user?.id || 'unknown'}`,
           display: user?.name || 'Unknown Practitioner'
         }
       };
 
-      // Use the consistent save handler
-      const savedCondition = await performSave(fhirCondition, `Condition ${condition ? 'updated' : 'added'} successfully`);
+      // Use the consistent save handler. Laid over the original so the fields
+      // this form never shows (encounter, evidence, identifiers) survive.
+      const savedCondition = await performSave(mergeEdit(condition, fhirCondition, CONDITION_FORM_FIELDS), `Condition ${condition ? 'updated' : 'added'} successfully`);
       
       if (savedCondition) {
         // Publish event with the saved resource that has the ID

@@ -100,6 +100,7 @@ import { useMedicationAdministration } from '../../../../hooks/useMedicationAdmi
 import { useClinicalWorkflow, CLINICAL_EVENTS } from '../../../../contexts/ClinicalWorkflowContext';
 import { navigateToTab, TAB_IDS } from '../../utils/navigationHelper';
 import EnhancedDispenseDialog from './components/EnhancedDispenseDialog';
+import ResourceDetailDialog from '../../shared/display/ResourceDetailDialog';
 import AdministrationDialog from './components/AdministrationDialog';
 // MedicationAdministrationRecord removed (#116 Phase 5.1) — the MAR moved to
 // its own first-class clinical workspace tab. PharmacyTab no longer hosts
@@ -1377,70 +1378,12 @@ const PharmacyTab = ({
         onDispense={handleDispense}
       />
 
-      {/* Details Dialog */}
-      <Dialog
+      {/* Details: the shared read-only view, same as Chart Review */}
+      <ResourceDetailDialog
+        resource={selectedRequest}
         open={detailsDialogOpen}
         onClose={() => setDetailsDialogOpen(false)}
-        maxWidth="md"
-        fullWidth
-      >
-        <DialogTitle>Medication Request Details</DialogTitle>
-        <DialogContent>
-          {selectedRequest && (
-            <Box sx={{ mt: 2 }}>
-              <Grid container spacing={2}>
-                <Grid item xs={12} md={6}>
-                  <Typography variant="subtitle2" color="text.secondary">Medication</Typography>
-                  <Typography variant="body1">{getMedicationName(selectedRequest)}</Typography>
-                </Grid>
-                <Grid item xs={12} md={6}>
-                  <Typography variant="subtitle2" color="text.secondary">Status</Typography>
-                  <Typography variant="body1">{selectedRequest.status || 'Unknown'}</Typography>
-                </Grid>
-                <Grid item xs={12} md={6}>
-                  <Typography variant="subtitle2" color="text.secondary">Priority</Typography>
-                  <Typography variant="body1">{selectedRequest.priority || 'routine'}</Typography>
-                </Grid>
-                <Grid item xs={12} md={6}>
-                  <Typography variant="subtitle2" color="text.secondary">Authored Date</Typography>
-                  <Typography variant="body1">
-                    {formatClinicalDate(selectedRequest.authoredOn, 'withTime', 'Unknown')}
-                  </Typography>
-                </Grid>
-                {selectedRequest.dosageInstruction?.[0] && (
-                  <Grid item xs={12}>
-                    <Typography variant="subtitle2" color="text.secondary">Dosage Instructions</Typography>
-                    <Typography variant="body1">{getMedicationDosageDisplay(selectedRequest)}</Typography>
-                  </Grid>
-                )}
-                {selectedRequest.dispenseRequest && (
-                  <>
-                    <Grid item xs={12} md={6}>
-                      <Typography variant="subtitle2" color="text.secondary">Quantity</Typography>
-                      <Typography variant="body1">
-                        {selectedRequest.dispenseRequest.quantity?.value || 'Not specified'} {selectedRequest.dispenseRequest.quantity?.unit || ''}
-                      </Typography>
-                    </Grid>
-                    <Grid item xs={12} md={6}>
-                      <Typography variant="subtitle2" color="text.secondary">Refills Allowed</Typography>
-                      <Typography variant="body1">{selectedRequest.dispenseRequest.numberOfRepeatsAllowed || 0}</Typography>
-                    </Grid>
-                  </>
-                )}
-                {selectedRequest.reasonCode?.[0] && (
-                  <Grid item xs={12}>
-                    <Typography variant="subtitle2" color="text.secondary">Reason</Typography>
-                    <Typography variant="body1">{selectedRequest.reasonCode[0].text || 'Not specified'}</Typography>
-                  </Grid>
-                )}
-              </Grid>
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDetailsDialogOpen(false)}>Close</Button>
-        </DialogActions>
-      </Dialog>
+      />
 
       {/* Administration Dialog */}
       <AdministrationDialog

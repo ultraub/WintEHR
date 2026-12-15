@@ -310,6 +310,10 @@ const useAllergenSearch = (searchTerm, category) => {
   return { loading, options };
 };
 
+import { mergeEdit } from '../../../../utils/fhirEditMerge';
+
+const ALLERGY_FORM_FIELDS = ['onsetDateTime', 'asserter', 'lastOccurrence', 'note'];
+
 const AllergyDialogEnhanced = ({
   open,
   onClose,
@@ -523,7 +527,7 @@ const AllergyDialogEnhanced = ({
           onsetDateTime: formData.onsetDateTime.toISOString()
         }),
         recordedDate: formData.recordedDate.toISOString(),
-        recorder: {
+        recorder: allergy?.recorder || {
           reference: `Practitioner/${user?.id || 'unknown'}`,
           display: user?.name || formData.recorder || 'Unknown Practitioner'
         },
@@ -567,7 +571,8 @@ const AllergyDialogEnhanced = ({
       };
 
       // Use the consistent save handler
-      const savedAllergy = await performSave(fhirAllergy, `Allergy ${allergy ? 'updated' : 'added'} successfully`);
+      // Laid over the original so fields this form never shows survive an edit.
+      const savedAllergy = await performSave(mergeEdit(allergy, fhirAllergy, ALLERGY_FORM_FIELDS), `Allergy ${allergy ? 'updated' : 'added'} successfully`);
 
       if (savedAllergy) {
         // Publish the SAVED resource (it carries the server id — the local
