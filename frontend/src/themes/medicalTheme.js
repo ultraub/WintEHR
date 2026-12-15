@@ -613,6 +613,15 @@ const accessiblePalette = {
 };
 
 // Base component customizations
+/** Opaque paper with a faint colour wash: the fill for a standard Alert. */
+const tintedPaper = (palette, rgb) => {
+  const tint = `rgba(${rgb}, ${palette.mode === 'dark' ? 0.1 : 0.05})`;
+  return {
+    backgroundColor: palette.background.paper,
+    backgroundImage: `linear-gradient(${tint}, ${tint})`,
+  };
+};
+
 const getComponentOverrides = (palette) => ({
   MuiCssBaseline: {
     styleOverrides: {
@@ -739,21 +748,24 @@ const getComponentOverrides = (palette) => ({
           marginRight: 12
         }
       },
+      // A standard alert is a sheet of paper with a faint tint on it. The
+      // tint used to be the only fill, so the shell's wave ground showed
+      // through every inline CDS card and empty-state alert.
       standardSuccess: {
         borderColor: palette.success.light,
-        backgroundColor: palette.mode === 'dark' ? 'rgba(102, 187, 106, 0.1)' : 'rgba(102, 187, 106, 0.05)'
+        ...tintedPaper(palette, '102, 187, 106'),
       },
       standardError: {
         borderColor: palette.error.light,
-        backgroundColor: palette.mode === 'dark' ? 'rgba(244, 67, 54, 0.1)' : 'rgba(244, 67, 54, 0.05)'
+        ...tintedPaper(palette, '244, 67, 54'),
       },
       standardWarning: {
         borderColor: palette.warning.light,
-        backgroundColor: palette.mode === 'dark' ? 'rgba(255, 152, 0, 0.1)' : 'rgba(255, 152, 0, 0.05)'
+        ...tintedPaper(palette, '255, 152, 0'),
       },
       standardInfo: {
         borderColor: palette.info.light,
-        backgroundColor: palette.mode === 'dark' ? 'rgba(33, 150, 243, 0.1)' : 'rgba(33, 150, 243, 0.05)'
+        ...tintedPaper(palette, '33, 150, 243'),
       }
     }
   },
