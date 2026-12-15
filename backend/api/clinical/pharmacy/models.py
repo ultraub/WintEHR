@@ -89,7 +89,10 @@ class MedicationAdministrationRequest(BaseModel):
 class MAREntry(BaseModel):
     """Model for a MAR entry"""
     administration_id: str
-    medication_request_id: str
+    # Synthea records many administrations with no `request` reference
+    # (vaccines given in a visit, inpatient doses). Required, this field
+    # turned the whole MAR into a 500 for such patients (prod, Dec 2026).
+    medication_request_id: Optional[str] = None
     patient_id: str
     medication_name: str
     scheduled_time: Optional[datetime]
