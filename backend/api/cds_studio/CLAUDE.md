@@ -92,14 +92,23 @@ stages at start-up:
 It runs on every CQL-service create/update, and again on deploy. Steps:
 
 1. **`inline_value_set_retrieves()`** — rewrites every `[Resource: "VS"]`
-   retrieve into an inline `where exists (... C.code in {...})` clause. HAPI's
-   `code:in=<canonical>` resolution needs Hibernate Search/Lucene, which the
-   educational deployment does **not** run (UMLS reindex is too memory-hungry).
-   The rewrite resolves the ValueSet's codes via plain `ValueSet?url=` +
-   `compose.include[].concept[]` (no `$expand`) and bakes them into the CQL.
-   Idempotent; unresolved ValueSets are skipped with a warning, not fatal.
-   `_RETRIEVE_CODE_FIELD` maps each FHIR resource type to its codeable field —
-   extend it when students start using a new resource type.
+   retrieve into `[Resource: "VS codes"]`, a concept declared from the
+   ValueSet's codes (`codesystem` / `code` / `concept` lines inserted after
+   the valueset declarations). HAPI's `code:in=<canonical>` resolution needs
+   Hibernate Search/Lucene, which the educational deployment does **not** run
+   (UMLS reindex is too memory-hungry); a concept retrieve compiles to a plain
+   `code=sys|a,sys|b` search instead. The codes come from `ValueSet?url=` +
+   `compose.include[].concept[]` (no `$expand`). `MedicationRequest` and
+   `MedicationStatement` keep the older `[Type] R where exists (R.medication
+   .coding ...)` membership test (polymorphic `medication[x]`, few per
+   patient). **Never bring that form back for other types**: it fetches the
+   patient's whole resource type, seconds per retrieve on prod's records, and
+   the engine's paging stops at 2,500 resources so it silently misses the
+   rest (B21). `seed_reconcile.refresh_legacy_inline_libraries` rewrites any
+   deployed Library still carrying it at start-up. Idempotent; unresolved
+   ValueSets are skipped with a warning, not fatal. `_RETRIEVE_CODE_FIELD`
+   is the allow-list of resource types — extend it when students start using
+   a new one.
 2. **Require `define Applicability:`** — `detect_cql_defines()` must find it or
    `ValueError`. It becomes `action.condition` (kind=applicability).
 3. **Upload the `Library`** — draft uses `cql_dev_helper.upload_dev_library()`
@@ -223,6 +232,7 @@ left without its HAPI artifacts.
 | CQL edit not taking effect | Draft Library is content-hashed; check the `Draft*` id changed. Deeper ELM-cache notes in `cds_hooks/CLAUDE.md` |
 | ValueSet code change not reflected at runtime | CR expansion cache — confirm `flush_cr_caches()` fired (`HAPI_ADMIN_TOKEN` set, overlay deployed) |
 | `[Resource: "VS"]` retrieve returns empty at runtime | `inline_value_set_retrieves` skipped it — resource type missing from `_RETRIEVE_CODE_FIELD`, or VS had no explicit codes |
+| A ValueSet rule takes seconds per patient, or misses a recent result on a patient with thousands of Observations | Its Library still carries the retired `[Type] R where exists (R.` form (B21); `refresh_legacy_inline_libraries` rewrites it at start-up — check the reconcile log, or re-save the service |
 | Test panel: "$apply returned no cards" | `Applicability` evaluated false for that patient — not an error. An `[evaluation error]` entry is the engine throwing; `$apply` hides it, `CQLBridge.evaluate()` reports it |
 | CQL service deployed but not firing | PlanDefinition missing `service-origin`/`hook-type` extensions, or wrong dispatch fork — see `cds_hooks/CLAUDE.md` |
 | Frontend builder call 404s | `/api/cds-visual-builder` vs `/api/cds-studio` stem confusion — see router table above |

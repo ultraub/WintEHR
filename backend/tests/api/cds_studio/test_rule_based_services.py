@@ -103,8 +103,9 @@ async def test_seed_reconcile_leaves_a_materialised_rule_row_alone():
     result = MagicMock(); result.scalars.return_value.all.return_value = [row]
     db = AsyncMock(); db.execute = AsyncMock(return_value=result)
     hapi = AsyncMock()
+    hapi.read = AsyncMock(side_effect=lambda rt, rid: {"resourceType": rt, "id": rid, "content": [{"contentType": "text/cql", "data": "bGlicmFyeSBY"}]})
     assert await reconcile_visual_services(db, hapi) == []
-    hapi.read.assert_awaited_with("PlanDefinition", "k-check")
+    hapi.read.assert_any_await("PlanDefinition", "k-check")
     hapi.update.assert_not_awaited(); db.commit.assert_not_awaited()
 
 

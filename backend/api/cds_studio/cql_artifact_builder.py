@@ -43,6 +43,7 @@ from api.cds_hooks.cql_dev_helper import (
     upload_dev_library,
 )
 from .hapi_admin import flush_cr_caches
+from .rule_compiler import KNOWN_SYSTEMS, q, s
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,21 @@ _RETRIEVE_CODE_FIELD: Dict[str, str] = {
     "MedicationStatement": "medication",
     "Encounter": "type",
 }
+
+# Kinds whose primary code path is polymorphic (`medication[x]`): the engine
+# cannot push a code list into the search for them, so they keep the
+# in-CQL membership test. Mirrors `rule_compiler._CODE_IN_WHERE`.
+_CODE_IN_WHERE_KINDS = {"MedicationRequest", "MedicationStatement"}
+
+# The shape the pre-Dec-2026 rewrite produced for every kind. A deployed
+# Library that still carries it is refreshed at start-up (seed_reconcile).
+LEGACY_INLINE_MARKER = "] R where exists (R."
+
+# `codesystem "Name": 'http://...'` declaration in CQL.
+_CODESYSTEM_DECL_RE = re.compile(
+    r"^\s*codesystem\s+\"([^\"]+)\"\s*:\s*'([^']+)'\s*$",
+    re.MULTILINE,
+)
 
 # `valueset "Name": 'http://...'` declaration in CQL.
 _VALUESET_DECL_RE = re.compile(
@@ -379,7 +395,7 @@ async def inline_value_set_retrieves(
     cql_source: str,
     hapi_base_url: Optional[str] = None,
 ) -> str:
-    """Rewrite `[Resource: "VS"]` retrieves to inline code-list filtering.
+    """Rewrite `[Resource: "VS"]` retrieves so the engine filters by code.
 
     cqf-fhir-cr's CQL→search compilation emits the `code:in=<vs-canonical>`
     modifier for valueset-filtered retrieves. HAPI's `:in` resolution falls
@@ -388,33 +404,38 @@ async def inline_value_set_retrieves(
     the educational deployment because the reindex over loaded UMLS
     terminology is too memory-hungry to be practical.
 
-    To unblock that without limiting CQL flexibility, we rewrite the CQL at
-    materialization time. For each declared `valueset "Name": 'URL'`:
+    So the CQL is rewritten at materialization time. For each declared
+    `valueset "Name": 'URL'` whose codes resolve (plain `ValueSet?url=` +
+    `compose.include[].concept[]`, no `$expand`), the retrieve gets the
+    codes themselves as a concept:
 
-      1. Resolve the URL → list of (system, code, display)
-      2. Find every `[Resource: "Name"]` retrieve
-      3. Replace it with a query that fetches the resource type and filters
-         in CQL by exact (system, code) tuples
-
-    Example:
-
+      valueset "Pneumococcal Vaccines": 'http://.../ValueSet/pneumococcal'
       [Immunization: "Pneumococcal Vaccines"]
 
-    becomes:
+    becomes
 
-      ([Immunization] R where exists (R.vaccineCode.coding C where
-        (C.system = 'http://hl7.org/fhir/sid/cvx' and C.code in {'33', '133'})))
+      codesystem "CVX": 'http://hl7.org/fhir/sid/cvx'
+      code "Pneumococcal Vaccines code 1": '33' from "CVX"
+      code "Pneumococcal Vaccines code 2": '133' from "CVX"
+      concept "Pneumococcal Vaccines codes": { "Pneumococcal Vaccines code 1", ... }
+      [Immunization: "Pneumococcal Vaccines codes"]
 
-    The compiled Library issues a generic `Immunization?patient=X` search
-    (no `:in`), and the membership check is evaluated by the CQL engine on
-    the returned resources. The original `valueset "Name": '...'`
-    declaration stays in the source — it's harmless and the cqf engine
-    resolves it at compile time via plain ValueSet?url= search, which
-    works without Lucene.
+    A concept retrieve compiles to a plain `code=sys|a,sys|b` search, so
+    HAPI returns only the matching resources. The form this replaced,
+    `[Immunization] R where exists (R.vaccineCode.coding C where ...)`,
+    fetched every resource of that type for the patient and filtered in
+    the engine: seconds per retrieve on prod's big Synthea records, and
+    wrong past 2,500 resources, where the engine's paging stops (a patient
+    with 3,938 Observations lost the 1,438 newest; found Dec 2026).
 
-    Idempotent: the rewrite outputs `[Resource] R where ...` which the
-    regex doesn't re-match, so calling this twice is a no-op on the second
-    pass.
+    MedicationRequest / MedicationStatement keep the membership test
+    (`_CODE_IN_WHERE_KINDS`): their `medication[x]` is polymorphic and a
+    patient has few of them. The original `valueset` declaration stays in
+    the source — harmless, resolved by the engine via `ValueSet?url=`.
+
+    Idempotent: `"VS codes"` is not a declared valueset, so a second pass
+    leaves the rewritten retrieve alone. Unresolved ValueSets are skipped
+    with a warning; the engine reports them at `$apply` time.
     """
     declarations: Dict[str, str] = {}
     for match in _VALUESET_DECL_RE.finditer(cql_source):
@@ -436,6 +457,48 @@ async def inline_value_set_retrieves(
                 "Inline rewrite skipping ValueSet %r (%s): %s", name, url, exc
             )
 
+    # Code systems the student already declared keep their names.
+    systems: Dict[str, str] = {}
+    for match in _CODESYSTEM_DECL_RE.finditer(cql_source):
+        systems.setdefault(match.group(2), match.group(1))
+    taken = set(systems.values())
+
+    def system_name(url: str) -> str:
+        if url not in systems:
+            base = KNOWN_SYSTEMS.get(url) or f"CodeSystem{len(systems) + 1}"
+            name, n = base, 1
+            while name in taken:
+                n += 1
+                name = f"{base}{n}"
+            systems[url] = name
+            taken.add(name)
+            new_systems.append((url, name))
+        return systems[url]
+
+    new_systems: List[Tuple[str, str]] = []
+    declared_concepts: Dict[str, str] = {}   # VS name -> identifier to retrieve with
+    concept_lines: List[str] = []
+
+    def concept_for(vs_name: str) -> str:
+        if vs_name in declared_concepts:
+            return declared_concepts[vs_name]
+        codes = vs_codes[vs_name]
+        names: List[str] = []
+        for i, (system, code, display) in enumerate(codes, 1):
+            code_name = f"{vs_name} code" if len(codes) == 1 else f"{vs_name} code {i}"
+            line = f"code {q(code_name)}: {s(str(code))} from {q(system_name(system or ''))}"
+            if display:
+                line += f" display {s(display)}"
+            concept_lines.append(line)
+            names.append(code_name)
+        if len(names) == 1:
+            ident = q(names[0])
+        else:
+            ident = q(f"{vs_name} codes")
+            concept_lines.append(f"concept {ident}: {{ {', '.join(q(n) for n in names)} }}")
+        declared_concepts[vs_name] = ident
+        return ident
+
     rewrites: List[Tuple[int, int, str]] = []
     for match in _RETRIEVE_VS_RE.finditer(cql_source):
         resource_type = match.group(1)
@@ -453,6 +516,10 @@ async def inline_value_set_retrieves(
                 "field mapping for resource type %s",
                 resource_type, vs_name, resource_type,
             )
+            continue
+
+        if resource_type not in _CODE_IN_WHERE_KINDS:
+            rewrites.append((match.start(), match.end(), f"[{resource_type}: {concept_for(vs_name)}]"))
             continue
 
         # Group codes by system so we emit one OR clause per system instead
@@ -487,6 +554,13 @@ async def inline_value_set_retrieves(
     out = cql_source
     for start, end, replacement in sorted(rewrites, key=lambda r: r[0], reverse=True):
         out = out[:start] + replacement + out[end:]
+
+    # The new declarations go right after the last valueset declaration:
+    # codesystems first (a code names its system), then codes and concepts.
+    if concept_lines:
+        last = list(_VALUESET_DECL_RE.finditer(out))[-1]
+        block = [f"codesystem {q(name)}: {s(url)}" for url, name in new_systems] + concept_lines
+        out = out[:last.end()] + "\n" + "\n".join(block) + out[last.end():]
     logger.info(
         "Inlined %d valueset retrieve(s) across %d declared VS(s)",
         len(rewrites), len(vs_codes),
