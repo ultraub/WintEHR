@@ -199,14 +199,17 @@ function QueryWorkspace({ onNavigate, onLoadQuery }) {
   // Handle load query
   const handleLoadQuery = useCallback((query) => {
     try {
-      const loadedQuery = query.id ? loadQuery(query.id) : query;
+      // A history entry has an id too, but only saved queries are looked up
+      // (that bumps their use count); a history row is loaded as it is.
+      const isSaved = savedQueries.some(q => q.id === query.id);
+      const loadedQuery = isSaved ? loadQuery(query.id) : query;
       if (onLoadQuery) {
         onLoadQuery(loadedQuery);
       }
     } catch (error) {
       console.error('Failed to load query:', error);
     }
-  }, [loadQuery, onLoadQuery]);
+  }, [savedQueries, loadQuery, onLoadQuery]);
 
   // Handle delete query
   const handleDeleteQuery = useCallback((queryId) => {
