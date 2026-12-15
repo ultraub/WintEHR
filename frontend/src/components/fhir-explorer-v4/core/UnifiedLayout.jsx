@@ -25,9 +25,6 @@ import {
   Tooltip,
   Chip,
   Collapse,
-  Paper,
-  Breadcrumbs,
-  Link,
   LinearProgress
 } from '@mui/material';
 import {
@@ -98,7 +95,7 @@ const NAVIGATION_STRUCTURE = {
     color: '#f57c00',
     views: {
       [QUERY_VIEWS.STUDIO]: {
-        label: 'Query Studio ✨',
+        label: 'Query Studio',
         icon: <CodeIcon />,
         description: 'Enhanced query building with live values'
       },
@@ -600,52 +597,6 @@ const NavigationDrawer = ({
 };
 
 /**
- * Breadcrumb navigation
- */
-const BreadcrumbNavigation = ({ currentMode, currentView }) => {
-  const modeConfig = NAVIGATION_STRUCTURE[currentMode];
-  const viewConfig = modeConfig?.views?.[currentView];
-
-  return (
-    <Paper 
-      elevation={0}
-      sx={{ 
-        p: 2, 
-        mb: 2,
-        bgcolor: 'background.surface',
-        border: 1,
-        borderColor: 'divider'
-      }}
-    >
-      <Breadcrumbs separator="›">
-        <Link 
-          color="text.secondary" 
-          sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
-        >
-          {modeConfig?.icon}
-          {modeConfig?.label}
-        </Link>
-        {viewConfig && (
-          <Typography 
-            color="text.primary" 
-            sx={{ display: 'flex', alignItems: 'center', gap: 1, fontWeight: 500 }}
-          >
-            {viewConfig.icon}
-            {viewConfig.label}
-          </Typography>
-        )}
-      </Breadcrumbs>
-      
-      {viewConfig?.description && (
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          {viewConfig.description}
-        </Typography>
-      )}
-    </Paper>
-  );
-};
-
-/**
  * Main Unified Layout Component
  */
 function UnifiedLayout({ 
@@ -713,7 +664,6 @@ function UnifiedLayout({
       }}
       className="fhir-content-scroll"
     >
-      <BreadcrumbNavigation currentMode={currentMode} currentView={currentView} />
       {children}
     </Box>
   );

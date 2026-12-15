@@ -99,6 +99,9 @@ import Editor from '@monaco-editor/react';
 // Debounce hook for performance
 import { debounce } from 'lodash';
 import { extractBundleResources } from '../../../core/fhir/utils/bundleUtils';
+import {
+  availableColumnsFor, defaultColumnsFor, cellValue, columnLabel, cellLayout, pageInfo, formatCount,
+} from './utils/resultColumns';
 
 // Configuration
 const QUERY_STUDIO_CONFIG = {
@@ -1207,81 +1210,92 @@ const EnhancedParameterBuilder = ({ resource, parameters, onParametersChange }) 
 /**
  * Enhanced Results Table with Field Selection
  */
-const EnhancedResultsTable = ({ data }) => {
+/**
+ * The column picker: a button plus its popover. Rendered by the results
+ * header, state owned by the studio.
+ */
+const ColumnPicker = ({ availableFields, selectedFields, onToggle }) => {
+  const [anchor, setAnchor] = useState(null);
+  return (
+    <>
+      <Button
+        startIcon={<ViewColumnIcon />}
+        onClick={(e) => setAnchor(e.currentTarget)}
+        size="small"
+        variant="outlined"
+      >
+        Columns ({selectedFields.length})
+      </Button>
+      <Popover
+        open={Boolean(anchor)}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        <Box sx={{ p: 2, minWidth: 200 }}>
+          <Typography variant="subtitle2" gutterBottom>
+            Columns
+          </Typography>
+          <FormGroup>
+            {availableFields.map(field => (
+              <FormControlLabel
+                key={field}
+                control={
+                  <Checkbox
+                    checked={selectedFields.includes(field)}
+                    onChange={() => onToggle(field)}
+                    size="small"
+                  />
+                }
+                label={columnLabel(field)}
+              />
+            ))}
+          </FormGroup>
+        </Box>
+      </Popover>
+    </>
+  );
+};
+
+/** One cell. Identifiers stay on one line in the monospace face and copy on click. */
+const ResultCell = ({ resource, field }) => {
+  const theme = useTheme();
+  const text = cellValue(resource, field);
+  if (!text) return <TableCell sx={{ color: 'text.disabled' }}>–</TableCell>;
+  const layout = cellLayout(field, text);
+  if (layout === 'nowrap') return <TableCell sx={{ whiteSpace: 'nowrap' }}>{text}</TableCell>;
+  if (layout === 'mono') {
+    return (
+      <TableCell sx={{ maxWidth: 220 }}>
+        <Tooltip title={`${text} (click to copy)`} enterDelay={600}>
+          <Typography
+            component="button"
+            type="button"
+            onClick={() => navigator.clipboard?.writeText(text)}
+            sx={{
+              all: 'unset', cursor: 'pointer', display: 'block', maxWidth: '100%',
+              fontFamily: theme.typography.fontFamilyMonospace, fontSize: '0.8125rem',
+              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+            }}
+          >
+            {text}
+          </Typography>
+        </Tooltip>
+      </TableCell>
+    );
+  }
+  return <TableCell sx={{ maxWidth: 320 }}>{text}</TableCell>;
+};
+
+const EnhancedResultsTable = ({ data, selectedFields }) => {
   const theme = useTheme();
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
-  const [selectedFields, setSelectedFields] = useState([]);
-  const [fieldSelectorAnchor, setFieldSelectorAnchor] = useState(null);
   const [expandedRows, setExpandedRows] = useState(new Set());
   
   // Extract resources from various response formats
   const resources = extractBundleResources(data);
-  
-  // Get all available fields from the first resource
-  const availableFields = useMemo(() => {
-    if (resources.length === 0) return [];
-    
-    const fields = new Set(['id', 'resourceType']);
-    const sampleResource = resources[0];
-    
-    // Add common fields based on resource type
-    if (sampleResource.meta) fields.add('lastUpdated');
-    if (sampleResource.name) fields.add('name');
-    if (sampleResource.code) fields.add('code');
-    if (sampleResource.status) fields.add('status');
-    if (sampleResource.patient) fields.add('patient');
-    if (sampleResource.subject) fields.add('subject');
-    if (sampleResource.encounter) fields.add('encounter');
-    if (sampleResource.performer) fields.add('performer');
-    if (sampleResource.date) fields.add('date');
-    if (sampleResource.effectiveDateTime) fields.add('effectiveDateTime');
-    if (sampleResource.value) fields.add('value');
-    if (sampleResource.valueQuantity) fields.add('valueQuantity');
-    if (sampleResource.category) fields.add('category');
-    
-    return Array.from(fields);
-  }, [resources]);
-  
-  // Initialize selected fields
-  useEffect(() => {
-    if (selectedFields.length === 0 && availableFields.length > 0) {
-      setSelectedFields(availableFields.slice(0, 5));
-    }
-  }, [availableFields, selectedFields.length]);
-  
-  const handleFieldToggle = (field) => {
-    setSelectedFields(prev => {
-      if (prev.includes(field)) {
-        return prev.filter(f => f !== field);
-      } else {
-        return [...prev, field];
-      }
-    });
-  };
-  
-  const getFieldValue = (resource, field) => {
-    switch (field) {
-      case 'lastUpdated':
-        return resource.meta?.lastUpdated ? new Date(resource.meta.lastUpdated).toLocaleDateString() : '-';
-      case 'name':
-        if (resource.name?.[0]) {
-          const name = resource.name[0];
-          return name.text || `${name.given?.join(' ')} ${name.family}`;
-        }
-        return '-';
-      case 'code':
-        return resource.code?.text || resource.code?.coding?.[0]?.display || '-';
-      case 'patient':
-      case 'subject':
-        const ref = resource.patient || resource.subject;
-        return ref?.reference || ref?.display || '-';
-      case 'valueQuantity':
-        return resource.valueQuantity ? `${resource.valueQuantity.value} ${resource.valueQuantity.unit}` : '-';
-      default:
-        return resource[field] || '-';
-    }
-  };
   
   const toggleRowExpansion = (index) => {
     const newExpanded = new Set(expandedRows);
@@ -1301,46 +1315,6 @@ const EnhancedResultsTable = ({ data }) => {
   
   return (
     <>
-      {/* Field Selector */}
-      <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
-        <Button
-          startIcon={<ViewColumnIcon />}
-          onClick={(e) => setFieldSelectorAnchor(e.currentTarget)}
-          size="small"
-          variant="outlined"
-        >
-          Select Fields ({selectedFields.length})
-        </Button>
-        <Popover
-          open={Boolean(fieldSelectorAnchor)}
-          anchorEl={fieldSelectorAnchor}
-          onClose={() => setFieldSelectorAnchor(null)}
-          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-          transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        >
-          <Box sx={{ p: 2, minWidth: 200 }}>
-            <Typography variant="subtitle2" gutterBottom>
-              Select Fields to Display
-            </Typography>
-            <FormGroup>
-              {availableFields.map(field => (
-                <FormControlLabel
-                  key={field}
-                  control={
-                    <Checkbox
-                      checked={selectedFields.includes(field)}
-                      onChange={() => handleFieldToggle(field)}
-                      size="small"
-                    />
-                  }
-                  label={field}
-                />
-              ))}
-            </FormGroup>
-          </Box>
-        </Popover>
-      </Box>
-      
       {/* Results Table */}
       <TableContainer component={Paper}>
         <Table size="small">
@@ -1349,7 +1323,7 @@ const EnhancedResultsTable = ({ data }) => {
               <TableCell width={40} />
               {selectedFields.map(field => (
                 <TableCell key={field}>
-                  {field.charAt(0).toUpperCase() + field.slice(1)}
+                  {columnLabel(field)}
                 </TableCell>
               ))}
             </TableRow>
@@ -1374,9 +1348,7 @@ const EnhancedResultsTable = ({ data }) => {
                         </IconButton>
                       </TableCell>
                       {selectedFields.map(field => (
-                        <TableCell key={field}>
-                          {getFieldValue(resource, field)}
-                        </TableCell>
+                        <ResultCell key={field} resource={resource} field={field} />
                       ))}
                     </TableRow>
                     {isExpanded && (
@@ -1447,7 +1419,21 @@ function QueryStudioEnhanced({ useQueryHistory, initialQuery, initialResourceTyp
   const [showSettings, setShowSettings] = useState(false);
   const [livePreviewEnabled, setLivePreviewEnabled] = useState(QUERY_STUDIO_CONFIG.enableLivePreview);
   const [validationResult, setValidationResult] = useState(null); // FHR-1: Track validation state
-  const [paginationLoading, setPaginationLoading] = useState(false); // FHR-2: Pagination loading state
+  const [paginationLoading, setPaginationLoading] = useState(false);
+  // Table columns: the type's defaults when a result set of a new type
+  // arrives, then whatever the reader picked.
+  const [selectedFields, setSelectedFields] = useState([]);
+  const resultResources = useMemo(() => (results ? extractBundleResources(results) : []), [results]);
+  const resultType = resultResources[0]?.resourceType;
+  const availableFields = useMemo(() => availableColumnsFor(resultResources), [resultResources]);
+  useEffect(() => {
+    if (resultType) setSelectedFields(defaultColumnsFor(resultResources));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resultType]);
+  const toggleField = useCallback((field) => {
+    setSelectedFields((prev) => (prev.includes(field) ? prev.filter((f) => f !== field) : [...prev, field]));
+  }, []);
+  const paging = useMemo(() => pageInfo(results), [results]); // FHR-2: Pagination loading state
   
   // Collapsible sections state
   const [sections, setSections] = useState({
@@ -1639,7 +1625,7 @@ function QueryStudioEnhanced({ useQueryHistory, initialQuery, initialResourceTyp
   }, [mode, resource, parameters]);
   
   return (
-    <Box sx={{ height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+    <Box sx={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       {/* Compact App Bar */}
       <AppBar position="static" color="default" elevation={1}>
         <Toolbar variant="dense">
@@ -1679,21 +1665,23 @@ function QueryStudioEnhanced({ useQueryHistory, initialQuery, initialResourceTyp
             size="small"
             startIcon={loading ? <CircularProgress size={16} color="inherit" /> : <RunIcon />}
             onClick={executeQuery}
-            disabled={loading || !resource}
+            disabled={loading || (mode === 'visual' ? !resource : !codeQuery.trim())}
             sx={{ mr: 2 }}
           >
             {loading ? 'Running...' : 'Execute'}
           </Button>
           
           {/* Settings */}
-          <IconButton
-            size="small"
-            aria-label="settings"
-            onClick={() => setShowSettings(!showSettings)}
-            color={showSettings ? 'primary' : 'default'}
-          >
-            <SettingsIcon fontSize="small" />
-          </IconButton>
+          <Tooltip title="Settings">
+            <IconButton
+              size="small"
+              aria-label="settings"
+              onClick={() => setShowSettings(!showSettings)}
+              color={showSettings ? 'primary' : 'default'}
+            >
+              <SettingsIcon fontSize="small" />
+            </IconButton>
+          </Tooltip>
         </Toolbar>
       </AppBar>
       
@@ -1877,9 +1865,9 @@ function QueryStudioEnhanced({ useQueryHistory, initialQuery, initialResourceTyp
               </Stack>
             ) : (
               // Code Mode
-              <Paper sx={{ height: '100%', p: 1 }}>
+              <Paper sx={{ p: 1 }}>
                 <Editor
-                  height="400px"
+                  height="160px"
                   language="plaintext"
                   theme={theme.palette.mode === 'dark' ? 'vs-dark' : 'light'}
                   value={codeQuery}
@@ -1912,25 +1900,32 @@ function QueryStudioEnhanced({ useQueryHistory, initialQuery, initialResourceTyp
             alignItems: 'center',
             gap: 1
           }}>
-            <Typography variant="subtitle1" sx={{ flex: 1 }}>
-              Results
-              {executionTime && (
-                <Chip 
-                  label={`${executionTime}ms`} 
-                  size="small" 
-                  color="success"
-                  sx={{ ml: 1 }} 
-                />
+            <Box sx={{ flex: 1, display: 'flex', alignItems: 'baseline', gap: 1.5, minWidth: 0 }}>
+              <Typography variant="subtitle1">Results</Typography>
+              {paging && (
+                <Typography variant="body2" color="text.secondary" noWrap>
+                  <Box component="span" sx={{ fontFamily: theme.typography.fontFamilyMonospace }}>
+                    {paging.total !== null ? formatCount(paging.total) : `${formatCount(paging.rows)}+`}
+                  </Box>
+                  {' '}found
+                  {executionTime ? (
+                    <>
+                      {' · '}
+                      <Box component="span" sx={{ fontFamily: theme.typography.fontFamilyMonospace }}>{formatCount(executionTime)}</Box>
+                      {' ms'}
+                    </>
+                  ) : null}
+                </Typography>
               )}
-              {results?.total !== undefined && (
-                <Chip 
-                  label={`${results.total} found`} 
-                  size="small" 
-                  color="primary"
-                  sx={{ ml: 1 }} 
-                />
-              )}
-            </Typography>
+            </Box>
+
+            {results && resultView === 'table' && resultResources.length > 0 && (
+              <ColumnPicker
+                availableFields={availableFields}
+                selectedFields={selectedFields}
+                onToggle={toggleField}
+              />
+            )}
             
             <ToggleButtonGroup
               value={resultView}
@@ -1978,7 +1973,18 @@ function QueryStudioEnhanced({ useQueryHistory, initialQuery, initialResourceTyp
               </Button>
 
               <Typography variant="body2" color="text.secondary">
-                Showing {results.resources?.length || results.bundle?.entry?.length || 0} of {results.total || '?'} results
+                Rows{' '}
+                <Box component="span" sx={{ fontFamily: theme.typography.fontFamilyMonospace }}>
+                  {formatCount(paging?.from)}–{formatCount(paging?.to)}
+                </Box>
+                {paging?.pages ? (
+                  <>
+                    {' · Page '}
+                    <Box component="span" sx={{ fontFamily: theme.typography.fontFamilyMonospace }}>
+                      {formatCount(paging.page)} of {formatCount(paging.pages)}
+                    </Box>
+                  </>
+                ) : null}
               </Typography>
 
               <Button
@@ -2001,7 +2007,7 @@ function QueryStudioEnhanced({ useQueryHistory, initialQuery, initialResourceTyp
               </Alert>
             ) : results ? (
               resultView === 'table' ? (
-                <EnhancedResultsTable data={results} />
+                <EnhancedResultsTable data={results} selectedFields={selectedFields} />
               ) : (
                 <Paper sx={{ p: 2, height: '100%', overflow: 'auto' }}>
                   <pre style={{ margin: 0, fontSize: '0.8rem' }}>

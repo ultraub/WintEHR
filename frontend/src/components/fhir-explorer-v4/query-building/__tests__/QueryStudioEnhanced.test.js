@@ -355,13 +355,14 @@ describe('QueryStudioEnhanced', () => {
         expect(screen.getByText(/found/)).toBeInTheDocument();
       });
       
-      // Open field selector
-      const fieldButton = screen.getByText(/Select Fields/);
-      fireEvent.click(fieldButton);
-      
-      // Should show field checkboxes
-      expect(screen.getByLabelText('id')).toBeInTheDocument();
-      expect(screen.getByLabelText('resourceType')).toBeInTheDocument();
+      // A Patient result opens on name, birth date and sex, not id/type
+      expect(screen.getByRole('columnheader', { name: 'Name' })).toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: 'Type' })).toBeNull();
+
+      // The column picker sits in the results header and lists the rest
+      fireEvent.click(screen.getByText(/Columns \(/));
+      expect(screen.getByLabelText('Id')).toBeInTheDocument();
+      expect(screen.getByLabelText('Last updated')).toBeInTheDocument();
     });
     
     test('can expand rows to see full JSON', async () => {
@@ -490,7 +491,7 @@ describe('QueryStudioEnhanced', () => {
       
       // Should show execution time
       await waitFor(() => {
-        expect(screen.getByText(/\d+ms/)).toBeInTheDocument();
+        expect(screen.getByText(/ms$/)).toBeInTheDocument();
       });
     });
     
@@ -541,7 +542,8 @@ describe('QueryStudioEnhanced — paging, totals, history and handed-in queries'
     fhirClient.search.mockResolvedValue({ total: 24817, resources: [{ resourceType: 'Patient', id: '1' }], bundle: { link: [] } });
     renderStudio({ useQueryHistory: () => ({ addToHistory }) });
     await runPatientSearch();
-    await waitFor(() => expect(screen.getByText('24817 found')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('24,817')).toBeInTheDocument());
+    expect(screen.getByText(/found/)).toBeInTheDocument();
     expect(fhirClient.search).toHaveBeenCalledWith('Patient', expect.objectContaining({ _total: 'accurate' }));
     expect(addToHistory).toHaveBeenCalledWith(expect.objectContaining({ query: '/Patient', resultCount: 24817, resourceType: 'Patient' }));
   });
@@ -552,12 +554,13 @@ describe('QueryStudioEnhanced — paging, totals, history and handed-in queries'
       total: 400, resources: [{ resourceType: 'Patient', id: '1' }],
       bundle: { link: [{ relation: 'self', url: 'http://host/fhir/R4/Patient' }, { relation: 'next', url: next }] },
     });
-    fhirClient.fetchPage.mockResolvedValue({ total: 400, resources: [{ resourceType: 'Patient', id: '201' }, { resourceType: 'Patient', id: '202' }], bundle: { link: [{ relation: 'previous', url: 'http://host/fhir/R4?_getpages=abc&_getpagesoffset=0&_count=200' }] } });
+    fhirClient.fetchPage.mockResolvedValue({ total: 400, resources: [{ resourceType: 'Patient', id: '201' }, { resourceType: 'Patient', id: '202' }], bundle: { link: [{ relation: 'self', url: next }, { relation: 'previous', url: 'http://host/fhir/R4?_getpages=abc&_getpagesoffset=0&_count=200' }] } });
     renderStudio();
     await runPatientSearch();
-    await screen.findByText(/Showing 1 of 400/);
+    await screen.findByText('1–1');
     fireEvent.click(screen.getByText('Next Page'));
-    await waitFor(() => expect(screen.getByText(/Showing 2 of 400/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('201–202')).toBeInTheDocument());
+    expect(screen.getByText('2 of 2')).toBeInTheDocument();
     expect(fhirClient.fetchPage).toHaveBeenCalledWith(next);
     expect(fhirClient.search).toHaveBeenCalledTimes(1);
   });

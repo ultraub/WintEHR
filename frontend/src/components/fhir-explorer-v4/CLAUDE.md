@@ -78,6 +78,13 @@ interface; the earlier `QueryStudio` / `VisualQueryBuilder` /
   size as the count), and records the run through the shell's
   `useQueryHistory` hook, which is what fills the dashboard's recent
   activity and the workspace's history.
+- The results table opens on the columns a reader wants for the type
+  (`utils/resultColumns.js`: an Observation on code, value, effective date,
+  patient, status; a Patient on name, birth date, sex), never on id /
+  resourceType / lastUpdated, which the query already says. Cell text goes
+  through `utils/clinicalDisplay.js`; ids are one line in the monospace
+  face. The count is stated once in the results header; the paging bar
+  states the row range and page position, read off HAPI's self link.
 - Paging follows the Bundle's `next` / `previous` links through
   `fhirClient.fetchPage(url)`. HAPI's links point at the server root
   (`/fhir/R4?_getpages=…`), so a resource type cannot be read off them;
@@ -103,6 +110,7 @@ fhir-explorer-v4/
 ├── discovery/     ResourceCatalog · ResourceDetailsPanel · SchemaExplorer
 │                  RelationshipMapper · RelationshipFilterPanel
 ├── query-building/  QueryStudioEnhanced · __tests__/QueryStudioEnhanced.test.js
+│                    utils/resultColumns.js  (per-type default columns, cell text, page position)
 ├── hooks/         useFHIRData · useQueryHistory
 ├── workspace/     QueryWorkspace.jsx
 ├── components/    ErrorBoundary.jsx   (the one boundary; wraps the mapper too)
