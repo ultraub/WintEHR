@@ -1168,13 +1168,20 @@ class FHIRClient {
     return this.executeWithDeduplication(requestKey, () =>
       this.queueRequest(async () => {
         const response = await this.httpClient.get<Bundle>(url);
-        const bundle = response.data;
-        const resources = (bundle.entry?.map(entry => entry.resource) || []) as T[];
+        // FHIRResourceContext's response interceptor may already have turned
+        // the Bundle into { resources, total, bundle }; read either shape.
+        const data = response.data as any;
+        const bundle: Bundle = data?.resourceType === 'Bundle'
+          ? data
+          : (data?.bundle || { resourceType: 'Bundle', type: 'searchset' });
+        const resources = (data?.resources !== undefined
+          ? data.resources
+          : (bundle.entry?.map(entry => entry.resource) || [])) as T[];
         const pagination = this.extractPaginationInfo(bundle);
 
         return {
           resources,
-          total: bundle.total || resources.length,
+          total: bundle.total || data?.total || resources.length,
           bundle,
           pagination
         };
