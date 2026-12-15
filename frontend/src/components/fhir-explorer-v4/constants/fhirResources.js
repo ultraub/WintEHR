@@ -5,39 +5,6 @@
  * Including search parameters, categories, and relationships
  */
 
-// Resource categories for organization
-export const RESOURCE_CATEGORIES = {
-  CLINICAL: {
-    name: 'Clinical',
-    color: '#4caf50',
-    description: 'Clinical observations, conditions, and treatments'
-  },
-  ADMINISTRATIVE: {
-    name: 'Administrative', 
-    color: '#ff9800',
-    description: 'Administrative and scheduling resources'
-  },
-  FINANCIAL: {
-    name: 'Financial',
-    color: '#f44336', 
-    description: 'Financial and billing resources'
-  },
-  FOUNDATION: {
-    name: 'Foundation',
-    color: '#9c27b0',
-    description: 'Foundational resources and terminology'
-  },
-  WORKFLOW: {
-    name: 'Workflow',
-    color: '#3f51b5',
-    description: 'Workflow and task management'
-  },
-  INFRASTRUCTURE: {
-    name: 'Infrastructure',
-    color: '#607d8b',
-    description: 'Infrastructure and support resources'
-  }
-};
 
 // Comprehensive FHIR resource definitions
 export const FHIR_RESOURCES = {
@@ -141,7 +108,6 @@ export const FHIR_RESOURCES = {
       encounter: { type: 'reference', description: 'Encounter created as part of' },
       'based-on': { type: 'reference', description: 'A request for this procedure' },
       category: { type: 'token', description: 'Classification of the procedure' },
-      outcome: { type: 'token', description: 'The result of procedure' }
     },
     includes: ['Procedure:patient', 'Procedure:performer', 'Procedure:location', 'Procedure:encounter'],
     revIncludes: ['Observation:part-of']
@@ -454,7 +420,7 @@ export const FHIR_RESOURCES = {
       'address-postalcode': { type: 'string', description: 'A postal code specified in an address' },
       type: { type: 'token', description: 'A code for the type of location' },
       status: { type: 'token', description: 'active | suspended | inactive' },
-      operational: { type: 'token', description: 'Searches for locations with a specific kind of status' },
+      'operational-status': { type: 'token', description: 'Searches for locations with a specific kind of status' },
       organization: { type: 'reference', description: 'Searches for locations that are managed by the provided organization' }
     },
     includes: ['Location:organization'],
@@ -922,7 +888,7 @@ export const FHIR_RESOURCES = {
       agent: { type: 'reference', description: 'Who participated' },
       'agent-type': { type: 'token', description: 'How the agent participated' },
       'agent-role': { type: 'token', description: 'What the agents role was' },
-      signature: { type: 'token', description: 'Indication of the reason for the change' },
+      'signature-type': { type: 'token', description: 'Indication of the reason for the change' },
       location: { type: 'reference', description: 'Where the activity occurred' }
     },
     includes: ['Provenance:target', 'Provenance:agent', 'Provenance:location'],
@@ -1009,49 +975,6 @@ export const FHIR_RESOURCES = {
     revIncludes: []
   }
 };
-
-// Helper function to get resources by category
-export function getResourcesByCategory(category) {
-  return Object.entries(FHIR_RESOURCES)
-    .filter(([_, resource]) => resource.category === category)
-    .map(([key, resource]) => ({ key, ...resource }));
-}
-
-// Helper function to search resources
-export function searchResources(searchTerm) {
-  const term = searchTerm.toLowerCase();
-  return Object.entries(FHIR_RESOURCES)
-    .filter(([key, resource]) => 
-      key.toLowerCase().includes(term) ||
-      resource.name.toLowerCase().includes(term) ||
-      resource.description.toLowerCase().includes(term)
-    )
-    .map(([key, resource]) => ({ key, ...resource }));
-}
-
-// Helper function to get search parameter type
-export function getSearchParamType(resourceType, paramName) {
-  const resource = FHIR_RESOURCES[resourceType];
-  if (!resource) return null;
-  
-  const param = resource.searchParams[paramName];
-  return param ? param.type : null;
-}
-
-// Helper function to get available search modifiers for a parameter type
-export function getSearchModifiers(paramType) {
-  const modifiers = {
-    string: ['', ':exact', ':contains'],
-    token: ['', ':not', ':text', ':in', ':not-in', ':above', ':below'],
-    reference: ['', ':identifier', ':type', ':missing'],
-    date: ['', 'eq', 'ne', 'gt', 'ge', 'lt', 'le', 'sa', 'eb', 'ap'],
-    number: ['', 'eq', 'ne', 'gt', 'ge', 'lt', 'le', 'sa', 'eb', 'ap'],
-    quantity: ['', 'eq', 'ne', 'gt', 'ge', 'lt', 'le', 'sa', 'eb', 'ap'],
-    uri: ['', ':below', ':above']
-  };
-  
-  return modifiers[paramType] || [''];
-}
 
 // Export default for convenience
 export default FHIR_RESOURCES;

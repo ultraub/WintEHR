@@ -22,7 +22,6 @@ import {
   Chip,
   Avatar,
   List,
-  ListItem,
   ListItemIcon,
   ListItemText,
   ListItemButton,
@@ -31,11 +30,9 @@ import {
   LinearProgress,
   CircularProgress,
   Tooltip,
-  Divider,
-  Badge,
   Alert,
   AlertTitle,
-  Zoom,
+  Zoom
 } from '@mui/material';
 import {
   People as PeopleIcon,
@@ -43,28 +40,18 @@ import {
   Science as ScienceIcon,
   Medication as MedicationIcon,
   Assessment as AssessmentIcon,
-  Timeline as TimelineIcon,
-  Speed as SpeedIcon,
-  Star as StarIcon,
   History as HistoryIcon,
   PlayArrow as PlayIcon,
-  Bookmark as BookmarkIcon,
-  TipsAndUpdates as TipsIcon,
   Explore as ExploreIcon,
   Build as BuildIcon,
-  Visibility as VisibilityIcon,
   ChevronRight as ChevronRightIcon,
-  Refresh as RefreshIcon,
   Share as ShareIcon,
-  Download as DownloadIcon,
-  Warning as WarningIcon,
-  CheckCircle as CheckCircleIcon,
-  Info as InfoIcon
+  Warning as WarningIcon
 } from '@mui/icons-material';
 import { alpha } from '@mui/material/styles';
 
 // Import mode constants
-import { APP_MODES, DISCOVERY_VIEWS, QUERY_VIEWS, VISUALIZATION_VIEWS } from '../constants/appConstants';
+import { APP_MODES, DISCOVERY_VIEWS, QUERY_VIEWS } from '../constants/appConstants';
 
 // Resource type configurations with colors and icons
 const RESOURCE_CONFIGS = {
@@ -95,14 +82,6 @@ const QUICK_ACTIONS = [
     color: '#f57c00',
     mode: APP_MODES.QUERY_BUILDING,
     view: QUERY_VIEWS.STUDIO
-  },
-  {
-    title: 'Visualize Data',
-    description: 'Create charts and data visualizations',
-    icon: <VisibilityIcon />,
-    color: '#7b1fa2',
-    mode: APP_MODES.VISUALIZATION,
-    view: VISUALIZATION_VIEWS.CHARTS
   }
 ];
 
@@ -302,7 +281,7 @@ const RecentActivity = ({ queryHistory }) => {
  * Main Dashboard Home Component
  */
 function DashboardHome({ onNavigate, fhirData, queryHistory, theme }) {
-  const [loading, setLoading] = useState(true);
+  const loading = Boolean(fhirData?.loading);
   const [stats, setStats] = useState({});
 
   // Calculate statistics from FHIR data
@@ -337,20 +316,10 @@ function DashboardHome({ onNavigate, fhirData, queryHistory, theme }) {
     };
   }, [fhirData]);
 
-  useEffect(() => {
-    // Simulate loading delay for smooth UX
-    const timer = setTimeout(() => {
-      setStats(calculatedStats);
-      setLoading(false);
-    }, 1000);
 
-    return () => clearTimeout(timer);
-  }, [calculatedStats]);
-
+  // The studio runs a handed-in query on arrival.
   const handleSampleQueryExecute = async (query) => {
-    // Navigate to query playground with the query
-    onNavigate(APP_MODES.QUERY_BUILDING, QUERY_VIEWS.PLAYGROUND);
-    // The actual query execution would be handled by the playground component
+    onNavigate(APP_MODES.QUERY_BUILDING, QUERY_VIEWS.STUDIO, { query });
   };
 
   const topResourceTypes = useMemo(() => {
@@ -486,7 +455,7 @@ function DashboardHome({ onNavigate, fhirData, queryHistory, theme }) {
               <Tooltip title="More in Query Builder">
                 <IconButton 
                   size="small"
-                  onClick={() => onNavigate(APP_MODES.QUERY_BUILDING, QUERY_VIEWS.PLAYGROUND)}
+                  onClick={() => onNavigate(APP_MODES.QUERY_BUILDING, QUERY_VIEWS.STUDIO)}
                 >
                   <ChevronRightIcon />
                 </IconButton>

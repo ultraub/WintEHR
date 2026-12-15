@@ -22,7 +22,6 @@ import {
   Chip,
   Avatar,
   IconButton,
-  Tooltip,
   InputAdornment,
   FormControl,
   InputLabel,
@@ -36,8 +35,6 @@ import {
   ListItemIcon,
   ListItemText,
   ListItemButton,
-  Divider,
-  Badge,
   LinearProgress,
   CircularProgress,
   Dialog,
@@ -46,9 +43,6 @@ import {
   DialogActions,
   Tabs,
   Tab,
-  Alert,
-  AlertTitle,
-  Fade,
   Zoom,
   useTheme,
   alpha
@@ -58,17 +52,12 @@ import {
   Clear as ClearIcon,
   ViewModule as CardViewIcon,
   ViewList as ListViewIcon,
-  FilterList as FilterIcon,
-  Sort as SortIcon,
   Info as InfoIcon,
   PlayArrow as PlayIcon,
   Visibility as VisibilityIcon,
-  TrendingUp as TrendingUpIcon,
   AccountTree as RelationshipIcon,
-  Speed as SpeedIcon,
   Star as StarIcon,
   StarBorder as StarBorderIcon,
-  Launch as LaunchIcon,
   People as PeopleIcon,
   Science as ScienceIcon,
   Medication as MedicationIcon,
@@ -77,19 +66,14 @@ import {
   Timeline as TimelineIcon,
   Business as BusinessIcon,
   LocationOn as LocationIcon,
-  Security as SecurityIcon,
-  Description as DocumentIcon,
-  MoreVert as MoreIcon,
-  Help as HelpIcon,
-  Settings as SettingsIcon
+  Description as DocumentIcon
 } from '@mui/icons-material';
 
 // Import hooks
 import { useFHIRData } from '../hooks/useFHIRData';
-import { useUserPreferences } from '../hooks/useUserPreferences';
 
 // Import mode constants
-import { APP_MODES, QUERY_VIEWS } from '../constants/appConstants';
+import { APP_MODES, DISCOVERY_VIEWS, QUERY_VIEWS } from '../constants/appConstants';
 
 // Comprehensive FHIR resource catalog with metadata
 const FHIR_RESOURCES = {
@@ -616,7 +600,6 @@ const ResourceCard = ({
 function ResourceCatalog({ onNavigate }) {
   const theme = useTheme();
   const { data, loading } = useFHIRData();
-  const { preferences } = useUserPreferences();
   
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
@@ -707,13 +690,13 @@ function ResourceCatalog({ onNavigate }) {
   // Handle resource exploration
   const handleExplore = useCallback((resourceType) => {
     // Navigate to schema explorer for this resource
-    onNavigate(APP_MODES.DISCOVERY, 'schema', { resourceType });
+    onNavigate(APP_MODES.DISCOVERY, DISCOVERY_VIEWS.SCHEMA, { resourceType });
   }, [onNavigate]);
 
   // Handle quick query
   const handleQuickQuery = useCallback((resourceType) => {
     // Navigate to query builder with pre-filled resource type
-    onNavigate(APP_MODES.QUERY_BUILDING, QUERY_VIEWS.VISUAL, { resourceType });
+    onNavigate(APP_MODES.QUERY_BUILDING, QUERY_VIEWS.STUDIO, { resourceType });
   }, [onNavigate]);
 
   return (

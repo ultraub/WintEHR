@@ -16,10 +16,6 @@ import {
   Card,
   CardContent,
   CardHeader,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   Chip,
   Stack,
   Alert,
@@ -40,19 +36,13 @@ import {
   FormControlLabel,
   Slider,
   CircularProgress,
-  LinearProgress,
   Tab,
   Tabs,
   Badge,
-  Menu,
-  ListItemButton,
-  Collapse,
   ToggleButton,
   ToggleButtonGroup,
   Drawer,
-  Modal,
-  Fade,
-  Backdrop
+  Modal
 } from '@mui/material';
 import {
   Stepper,
@@ -67,43 +57,21 @@ import {
   CenterFocusStrong as CenterIcon,
   Refresh as RefreshIcon,
   Settings as SettingsIcon,
-  ExpandMore as ExpandMoreIcon,
-  ExpandLess as ExpandLessIcon,
-  Person as PersonIcon,
-  LocalHospital as HospitalIcon,
-  Science as ScienceIcon,
-  Medication as MedicationIcon,
-  Assignment as AssignmentIcon,
-  Visibility as VisibilityIcon,
-  VisibilityOff as VisibilityOffIcon,
   FilterList as FilterIcon,
-  Share as ShareIcon,
-  Download as DownloadIcon,
   Search as SearchIcon,
-  Timeline as TimelineIcon,
   Route as PathIcon,
   RadioButtonChecked as SourceIcon,
   FiberManualRecord as TargetIcon,
   BubbleChart as BubbleIcon,
   DeviceHub as NetworkIcon,
-  Category as CategoryIcon,
   Analytics as AnalyticsIcon,
   Route as RouteIcon,
-  AutoGraph as GraphIcon,
-  Info as InfoIcon,
-  Warning as WarningIcon,
-  CheckCircle as CheckIcon,
-  Error as ErrorIcon,
-  MoreVert as MoreIcon,
   Close as CloseIcon,
   Fullscreen as FullscreenIcon,
   FullscreenExit as FullscreenExitIcon,
   PhotoCamera as ScreenshotIcon,
   RadioButtonUnchecked as RadioButtonUncheckedIcon,
-  Circle as CircleIcon,
   CheckBox as CheckBoxIcon,
-  CompareArrows as CompareIcon,
-  Menu as MenuIcon,
   ChevronLeft as ChevronLeftIcon,
   ChevronRight as ChevronRightIcon
 } from '@mui/icons-material';
@@ -142,7 +110,7 @@ const LAYOUTS = {
   CIRCULAR: 'circular'
 };
 
-function RelationshipMapper({ selectedResource, onResourceSelect, useFHIRData }) {
+function RelationshipMapper({ useFHIRData }) {
   // State management
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -1152,12 +1120,6 @@ function RelationshipMapper({ selectedResource, onResourceSelect, useFHIRData })
       setSelectedNodes(new Set([node.id]));
       updateNodeSelection(new Set([node.id]));
       setShowDetailsModal(true); // Show modal instead of panel
-      
-      if (onResourceSelect) {
-        // Extract the ID from the node.id which is in format "ResourceType/id"
-        const [resourceType, resourceId] = node.id.split('/');
-        onResourceSelect(resourceType, resourceId);
-      }
     }
   };
 

@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import QueryStudioEnhanced from '../QueryStudioEnhanced';
 import { fhirClient } from '../../../../core/fhir/services/fhirClient';
@@ -513,5 +513,66 @@ describe('QueryStudioEnhanced', () => {
         expect(screen.getByText(/Query failed/)).toBeInTheDocument();
       });
     });
+  });
+});
+describe('QueryStudioEnhanced — paging, totals, history and handed-in queries', () => {
+  const theme = createTheme();
+  const renderStudio = (props = {}) =>
+    render(
+      <ThemeProvider theme={theme}>
+        <QueryStudioEnhanced {...props} />
+      </ThemeProvider>
+    );
+  const runPatientSearch = async () => {
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(await screen.findByText('Patient'));
+    fireEvent.click(screen.getByText('Execute'));
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    cdsClinicalDataService.getLabCatalog.mockResolvedValue([]);
+    cdsClinicalDataService.getDynamicMedicationCatalog.mockResolvedValue([]);
+    cdsClinicalDataService.getDynamicConditionCatalog.mockResolvedValue([]);
+  });
+
+  test('asks HAPI for an accurate total and records the query in the shell history', async () => {
+    const addToHistory = vi.fn();
+    fhirClient.search.mockResolvedValue({ total: 24817, resources: [{ resourceType: 'Patient', id: '1' }], bundle: { link: [] } });
+    renderStudio({ useQueryHistory: () => ({ addToHistory }) });
+    await runPatientSearch();
+    await waitFor(() => expect(screen.getByText('24817 found')).toBeInTheDocument());
+    expect(fhirClient.search).toHaveBeenCalledWith('Patient', expect.objectContaining({ _total: 'accurate' }));
+    expect(addToHistory).toHaveBeenCalledWith(expect.objectContaining({ query: '/Patient', resultCount: 24817, resourceType: 'Patient' }));
+  });
+
+  test('a page link from the Bundle is fetched as given, not rebuilt from a resource type', async () => {
+    const next = 'http://host/fhir/R4?_getpages=abc&_getpagesoffset=200&_count=200';
+    fhirClient.search.mockResolvedValue({
+      total: 400, resources: [{ resourceType: 'Patient', id: '1' }],
+      bundle: { link: [{ relation: 'self', url: 'http://host/fhir/R4/Patient' }, { relation: 'next', url: next }] },
+    });
+    fhirClient.fetchPage.mockResolvedValue({ total: 400, resources: [{ resourceType: 'Patient', id: '201' }, { resourceType: 'Patient', id: '202' }], bundle: { link: [{ relation: 'previous', url: 'http://host/fhir/R4?_getpages=abc&_getpagesoffset=0&_count=200' }] } });
+    renderStudio();
+    await runPatientSearch();
+    await screen.findByText(/Showing 1 of 400/);
+    fireEvent.click(screen.getByText('Next Page'));
+    await waitFor(() => expect(screen.getByText(/Showing 2 of 400/)).toBeInTheDocument());
+    expect(fhirClient.fetchPage).toHaveBeenCalledWith(next);
+    expect(fhirClient.search).toHaveBeenCalledTimes(1);
+  });
+
+  test('a query handed in by the dashboard, catalog or workspace runs on arrival', async () => {
+    fhirClient.search.mockResolvedValue({ total: 3, resources: [], bundle: { link: [] } });
+    renderStudio({ initialQuery: '/fhir/R4/Observation?category=laboratory&_sort=-date' });
+    await waitFor(() =>
+      expect(fhirClient.search).toHaveBeenCalledWith('Observation', { category: 'laboratory', _sort: '-date', _total: 'accurate' })
+    );
+  });
+
+  test('a bare resource type handed in is preselected without running anything', async () => {
+    renderStudio({ initialResourceType: 'Condition' });
+    await waitFor(() => expect(screen.getByRole('combobox')).toHaveTextContent('Condition'));
+    expect(fhirClient.search).not.toHaveBeenCalled();
   });
 });

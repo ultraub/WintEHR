@@ -103,11 +103,11 @@ const EXAMPLE_DATA = {
   CodeableConcept: '{\n  "coding": [{\n    "system": "http://snomed.info/sct",\n    "code": "386661006",\n    "display": "Fever"\n  }],\n  "text": "Fever"\n}'
 };
 
-function SchemaExplorer({ onNavigate, useFHIRData }) {
+function SchemaExplorer({ useFHIRData, initialResourceType }) {
   const fhirData = useFHIRData?.() || null;
   
   // State
-  const [selectedResource, setSelectedResource] = useState('Patient');
+  const [selectedResource, setSelectedResource] = useState(initialResourceType || 'Patient');
   const [selectedElement, setSelectedElement] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState(0);
@@ -128,6 +128,11 @@ function SchemaExplorer({ onNavigate, useFHIRData }) {
   }, []);
 
   // Load schema when resource is selected
+  // The catalog's Explore button hands a resource type in after mount.
+  useEffect(() => {
+    if (initialResourceType) setSelectedResource(initialResourceType);
+  }, [initialResourceType]);
+
   useEffect(() => {
     if (selectedResource) {
       loadResourceSchema(selectedResource);
@@ -436,14 +441,6 @@ function SchemaExplorer({ onNavigate, useFHIRData }) {
                         fontSize: '0.75rem'
                       }}
                     />
-                    {fhirData && fhirData.resources && fhirData.resources[resource] && (
-                      <Chip
-                        label={fhirData.resources[resource].length}
-                        size="small"
-                        color={selectedResource === resource ? 'default' : 'secondary'}
-                        sx={{ height: 20, fontSize: '0.7rem' }}
-                      />
-                    )}
                   </ListItem>
                 ))}
               </List>

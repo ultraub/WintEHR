@@ -29,12 +29,9 @@ import {
   InputLabel,
   Autocomplete,
   Grid,
-  Divider,
   Alert,
   AlertTitle,
   CircularProgress,
-  Tabs,
-  Tab,
   Table,
   TableBody,
   TableCell,
@@ -47,38 +44,19 @@ import {
   Card,
   CardContent,
   CardHeader,
-  CardActions,
   useTheme,
   alpha,
-  Fade,
-  FormHelperText,
   InputAdornment,
   ToggleButton,
   ToggleButtonGroup,
-  Zoom,
   useMediaQuery,
-  Drawer,
   AppBar,
   Toolbar,
   Badge,
-  List,
-  ListItem,
-  ListItemIcon,
-  ListItemText,
-  ListItemButton,
   FormGroup,
   FormControlLabel,
   Checkbox,
-  Popover,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
-  LinearProgress,
-  Skeleton
+  Popover
 } from '@mui/material';
 import {
   PlayArrow as RunIcon,
@@ -87,28 +65,16 @@ import {
   DataObject as JsonIcon,
   Add as AddIcon,
   Delete as DeleteIcon,
-  Remove as RemoveIcon,
-  HelpOutline as HelpIcon,
   ContentCopy as CopyIcon,
-  Download as ExportIcon,
-  CheckCircle as ValidIcon,
-  Error as ErrorIcon,
-  Lightbulb as TipIcon,
   Search as SearchIcon,
-  Clear as ClearIcon,
-  ChevronRight,
   ExpandMore,
   ExpandLess,
   Visibility as PreviewIcon,
-  Edit as EditIcon,
   Build as BuildIcon,
-  KeyboardArrowUp,
-  KeyboardArrowDown,
   ViewColumn as ViewColumnIcon,
   Settings as SettingsIcon,
   Info as InfoIcon,
   ArrowForward as ArrowForwardIcon,
-  ArrowRight as ArrowRightIcon,
   Storage as StorageIcon,
   Speed as SpeedIcon,
   AutoAwesome as AutoAwesomeIcon,
@@ -116,16 +82,7 @@ import {
   TrendingUp as TrendingUpIcon,
   Warning as WarningIcon,
   QueryBuilder as QueryBuilderIcon,
-  Category as CategoryIcon,
-  LocalOffer as TagIcon,
   FilterList as FilterIcon,
-  Link as LinkIcon,
-  Refresh as RefreshIcon,
-  Save as SaveIcon,
-  BookmarkBorder as BookmarkIcon,
-  BookmarkAdded as BookmarkAddedIcon,
-  Timeline as TimelineIcon,
-  AccountTree as TreeIcon,
   NavigateBefore as NavigateBeforeIcon,
   NavigateNext as NavigateNextIcon
 } from '@mui/icons-material';
@@ -156,8 +113,6 @@ const QUERY_STUDIO_CONFIG = {
   maxResultsPreview: 5,
   enableQueryOptimizer: true,
   enableSmartSuggestions: true,
-  enableQueryTemplates: true,
-  enableFieldExplorer: true,
   enableParameterValidation: true  // FHR-1: Enable parameter validation before execution
 };
 
@@ -1469,8 +1424,13 @@ const EnhancedResultsTable = ({ data }) => {
 /**
  * Main Enhanced Query Studio Component
  */
-function QueryStudioEnhanced({ onNavigate, useFHIRData, onClose }) {
+function QueryStudioEnhanced({ useQueryHistory, initialQuery, initialResourceType }) {
   const theme = useTheme();
+  // The app shell hands down its query-history hook so the dashboard's
+  // recent activity and the workspace's history see what runs here. The
+  // standalone route has no shell and keeps no history.
+  const historyHook = useQueryHistory || (() => null);
+  const history = historyHook();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const isTablet = useMediaQuery(theme.breakpoints.down('lg'));
   
@@ -1573,23 +1533,30 @@ function QueryStudioEnhanced({ onNavigate, useFHIRData, onClose }) {
       const searchParams = {};
       if (queryString) {
         queryString.split('&').forEach(param => {
-          const [key, value] = param.split('=');
+          const eq = param.indexOf('=');
+          const key = eq === -1 ? param : param.slice(0, eq);
+          const value = eq === -1 ? '' : param.slice(eq + 1);
           if (key && value) {
             searchParams[decodeURIComponent(key)] = decodeURIComponent(value);
           }
         });
       }
+      // HAPI omits Bundle.total unless asked; without it the client reports
+      // the page size as the result count.
+      if (!searchParams._total) searchParams._total = 'accurate';
 
       const result = await fhirClient.search(resourceType, searchParams);
+      const elapsed = Date.now() - startTime;
       setResults(result);
-      setExecutionTime(Date.now() - startTime);
+      setExecutionTime(elapsed);
+      history?.addToHistory({ query, resultCount: result.total, executionTime: elapsed, resourceType });
     } catch (err) {
       console.error('Query execution error:', err);
       setError(err.message || 'Failed to execute query');
     } finally {
       setLoading(false);
     }
-  }, [buildQuery, mode, resource, parameters]);
+  }, [buildQuery, mode, resource, parameters, history]);
 
   // FHR-2: Extract pagination links from FHIR Bundle
   const paginationLinks = useMemo(() => {
@@ -1612,19 +1579,9 @@ function QueryStudioEnhanced({ onNavigate, useFHIRData, onClose }) {
     const startTime = Date.now();
 
     try {
-      // The URL from HAPI FHIR is absolute, we need to extract the path and params
-      // Example: http://localhost:8888/fhir/Patient?_count=10&_getpagesoffset=10
-      const urlObj = new URL(url);
-      const pathParts = urlObj.pathname.split('/');
-      const resourceType = pathParts[pathParts.length - 1];
-
-      // Convert URL search params to object
-      const searchParams = {};
-      urlObj.searchParams.forEach((value, key) => {
-        searchParams[key] = value;
-      });
-
-      const result = await fhirClient.search(resourceType, searchParams);
+      // A HAPI paging link points at the server root (`/fhir/R4?_getpages=…`),
+      // so it is requested as given; a resource type cannot be read off it.
+      const result = await fhirClient.fetchPage(url);
       setResults(result);
       setExecutionTime(Date.now() - startTime);
     } catch (err) {
@@ -1641,6 +1598,31 @@ function QueryStudioEnhanced({ onNavigate, useFHIRData, onClose }) {
       setCodeQuery(buildQuery());
     }
   }, [mode, resource, parameters, buildQuery]);
+
+  // A query handed in by the dashboard, the catalog or the workspace runs
+  // on arrival; a bare resource type just preselects it.
+  const handedQuery = useRef(null);
+  const runOnArrival = useRef(false);
+  useEffect(() => {
+    if (initialResourceType && !initialQuery) {
+      setResource(initialResourceType);
+      return;
+    }
+    if (!initialQuery || handedQuery.current === initialQuery) return;
+    handedQuery.current = initialQuery;
+    // Accept '/fhir/R4/Patient?…', '/fhir/Patient?…' or '/Patient?…'.
+    const path = initialQuery.replace(/^(?:https?:\/\/[^/]+)?(?:\/fhir(?:\/R4)?)?/, '');
+    runOnArrival.current = true;
+    setMode('code');
+    setCodeQuery(path);
+  }, [initialQuery, initialResourceType]);
+
+  useEffect(() => {
+    if (runOnArrival.current && mode === 'code' && codeQuery) {
+      runOnArrival.current = false;
+      executeQuery();
+    }
+  }, [mode, codeQuery, executeQuery]);
 
   // FHR-1: Real-time validation as parameters change
   useEffect(() => {

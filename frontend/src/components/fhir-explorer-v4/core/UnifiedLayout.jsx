@@ -5,7 +5,7 @@
  * for all views and modes in the application.
  */
 
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   Box,
   AppBar,
@@ -14,7 +14,6 @@ import {
   IconButton,
   Drawer,
   List,
-  ListItem,
   ListItemIcon,
   ListItemText,
   ListItemButton,
@@ -25,8 +24,6 @@ import {
   MenuItem,
   Tooltip,
   Chip,
-  useMediaQuery,
-  useTheme,
   Collapse,
   Paper,
   Breadcrumbs,
@@ -38,29 +35,19 @@ import {
   Dashboard as DashboardIcon,
   Explore as ExploreIcon,
   Build as BuildIcon,
-  Visibility as VisibilityIcon,
   Work as WorkspaceIcon,
-  Lightbulb as LightbulbIcon,
-  DarkMode as DarkModeIcon,
-  LightMode as LightModeIcon,
   Settings as SettingsIcon,
   Help as HelpIcon,
   Person as PersonIcon,
   Notifications as NotificationsIcon,
-  Search as SearchIcon,
   ExpandMore,
   ExpandLess,
   FiberManualRecord,
   Memory as MemoryIcon,
   Share as ShareIcon,
   Code as CodeIcon,
-  Timeline as TimelineIcon,
   Hub as HubIcon,
   Schema as SchemaIcon,
-  Chat as ChatIcon,
-  Science as PlaygroundIcon,
-  BarChart as ChartIcon,
-  AccountTree as NetworkIcon,
   Storage as DataIcon,
   Home as HomeIcon
 } from '@mui/icons-material';
@@ -68,7 +55,7 @@ import { alpha } from '@mui/material/styles';
 import { useNavigate } from 'react-router-dom';
 
 // Import mode constants
-import { APP_MODES, DISCOVERY_VIEWS, QUERY_VIEWS, VISUALIZATION_VIEWS } from '../constants/appConstants';
+import { APP_MODES, DISCOVERY_VIEWS, QUERY_VIEWS } from '../constants/appConstants';
 
 // Import QuickThemeToggle
 import QuickThemeToggle from '../../theme/QuickThemeToggle';
@@ -115,39 +102,11 @@ const NAVIGATION_STRUCTURE = {
         icon: <CodeIcon />,
         description: 'Enhanced query building with live values'
       },
-      [QUERY_VIEWS.NATURAL_LANGUAGE]: {
-        label: 'Natural Language',
-        icon: <ChatIcon />,
-        description: 'Query in plain English'
-      },
       [QUERY_VIEWS.WORKSPACE]: {
         label: 'Workspace',
         icon: <WorkspaceIcon />,
         description: 'Save and manage queries'
       }
-    }
-  },
-  [APP_MODES.VISUALIZATION]: {
-    label: 'Visualization',
-    icon: <VisibilityIcon />,
-    description: 'Charts and data visualization',
-    color: '#7b1fa2',
-    views: {
-      [VISUALIZATION_VIEWS.CHARTS]: {
-        label: 'Data Charts',
-        icon: <ChartIcon />,
-        description: 'Statistical visualizations'
-      },
-      [VISUALIZATION_VIEWS.TIMELINE]: {
-        label: 'Patient Timeline',
-        icon: <TimelineIcon />,
-        description: 'Patient journey visualization'
-      },
-      [VISUALIZATION_VIEWS.NETWORK]: {
-        label: 'Network Diagram',
-        icon: <NetworkIcon />,
-        description: 'Resource relationship networks'
-      },
     }
   }
 };
@@ -403,8 +362,7 @@ const NavigationDrawer = ({
 }) => {
   const [expandedModes, setExpandedModes] = useState({
     [APP_MODES.DISCOVERY]: true,
-    [APP_MODES.QUERY_BUILDING]: true,
-    [APP_MODES.VISUALIZATION]: true
+    [APP_MODES.QUERY_BUILDING]: true
   });
 
   const handleModeExpand = (mode) => {
