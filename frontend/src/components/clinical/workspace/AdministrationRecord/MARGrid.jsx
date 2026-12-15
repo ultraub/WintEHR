@@ -144,7 +144,18 @@ const MARGrid = ({
   }
 
   return (
-    <Box sx={{ width: '100%', overflow: 'auto', maxHeight: 'calc(100vh - 360px)' }}>
+    <Box
+      sx={{
+        width: '100%',
+        overflow: 'auto',
+        maxHeight: 'calc(100vh - 360px)',
+        // The grid is a sheet: an empty cell is paper, not the page's ground
+        // showing through (the shell paints waves under every page).
+        bgcolor: 'background.paper',
+        border: `1px solid ${theme.palette.divider}`,
+        borderRadius: 2,
+      }}
+    >
       {/* Column header row */}
       <Box
         sx={{

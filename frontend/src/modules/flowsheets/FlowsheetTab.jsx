@@ -215,7 +215,7 @@ const FlowsheetTab = ({ patientId, currentPatient }) => {
               No observations in this window — widen the window or chart a set.
             </Alert>
           )}
-          <Box sx={{ overflow: 'auto', maxHeight: 'calc(100vh - 320px)', border: `1px solid ${theme.palette.divider}` }}>
+          <Box sx={{ overflow: 'auto', maxHeight: 'calc(100vh - 320px)', border: `1px solid ${theme.palette.divider}`, borderRadius: 2, bgcolor: 'background.paper' /* a sheet, not the page's ground */ }}>
             {/* Header row */}
             <Box sx={{ display: 'flex', position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper', borderBottom: `2px solid ${theme.palette.divider}` }}>
               <Box sx={{ width: ROW_HEADER_WIDTH, flexShrink: 0, position: 'sticky', left: 0, bgcolor: 'background.paper', zIndex: 3, px: 1, py: 0.5, borderRight: `1px solid ${theme.palette.divider}` }}>
