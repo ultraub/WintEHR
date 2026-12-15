@@ -341,6 +341,8 @@ const useMedicationSearch = (searchTerm) => {
   return { loading, options };
 };
 
+import { mergeEdit } from '../../../../utils/fhirEditMerge';
+
 const MedicationDialogEnhanced = ({
   open,
   onClose,
@@ -732,8 +734,9 @@ const MedicationDialogEnhanced = ({
             reference: `Encounter/${encounterId}`
           }
         }),
-        authoredOn: new Date().toISOString(),
-        requester: {
+        // An edit keeps the original prescriber and date.
+        authoredOn: (mode === 'edit' && medication?.authoredOn) || new Date().toISOString(),
+        requester: (mode === 'edit' && medication?.requester) || {
           reference: `Practitioner/${user?.id || 'unknown'}`,
           display: user?.name || 'Unknown Practitioner'
         },
@@ -815,7 +818,7 @@ const MedicationDialogEnhanced = ({
       };
 
       // Use the consistent save handler
-      const savedMedication = await performSave(fhirMedication, `Medication ${mode === 'edit' ? 'updated' : 'prescribed'} successfully`);
+      const savedMedication = await performSave(mode === 'edit' ? mergeEdit(medication, fhirMedication, ['note']) : fhirMedication, `Medication ${mode === 'edit' ? 'updated' : 'prescribed'} successfully`);
       
       if (savedMedication) {
         // Publish event with the saved resource that has the ID
@@ -1674,7 +1677,7 @@ const MedicationDialogEnhanced = ({
                 startIcon={isSaving ? <CircularProgress size={20} /> : <SaveIcon />}
                 sx={{ minWidth: 100 }}
               >
-                {isSaving ? 'Saving...' : mode === 'refill' ? 'Send Refill' : 'Prescribe'}
+                {isSaving ? 'Saving...' : mode === 'refill' ? 'Send Refill' : mode === 'edit' ? 'Save changes' : 'Prescribe'}
               </Button>
             )}
           </Stack>

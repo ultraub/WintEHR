@@ -389,9 +389,10 @@ const FadeInContainer = ({ children, delay = 0, duration = 300, direction = 'up'
     <Fade
       in={true}
       timeout={duration}
+      // Only the delay: a transform here is inline style for the life of the
+      // element, so every card sat 20px low and a list's last row was clipped.
       style={{
-        transitionDelay: `${delay}ms`,
-        transform: getTransform()
+        transitionDelay: `${delay}ms`
       }}
     >
       <Box

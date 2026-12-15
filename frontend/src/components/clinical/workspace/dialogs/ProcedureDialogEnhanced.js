@@ -173,6 +173,10 @@ const RISK_LEVELS = [
   { value: 'high', label: 'High Risk', color: 'error' },
 ];
 
+import { mergeEdit } from '../../../../utils/fhirEditMerge';
+
+const PROCEDURE_FORM_FIELDS = ['category', 'performedDateTime', 'performedPeriod', 'performer', 'location', 'reasonCode', 'bodySite', 'outcome', 'complication', 'followUp', 'focalDevice', 'note'];
+
 const ProcedureDialogEnhanced = ({
   open,
   onClose,
@@ -720,7 +724,8 @@ const ProcedureDialogEnhanced = ({
       resource.id = procedure.id;
     }
     
-    return resource;
+    // Laid over the original so fields this form never shows survive an edit.
+    return mergeEdit(procedure, resource, PROCEDURE_FORM_FIELDS);
   };
 
   // Handle save
