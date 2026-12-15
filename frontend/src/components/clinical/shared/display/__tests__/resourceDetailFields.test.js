@@ -2,7 +2,7 @@
  * The detail describer against Synthea-shaped resources: every field the
  * data carries reaches a row, nothing empty does.
  */
-import { describeResource, carePlanLabel, decodeAttachmentText, conceptCode } from '../resourceDetailFields';
+import { describeResource, carePlanLabel, decodeAttachmentText, conceptCode, findReferences, summarizeResource } from '../resourceDetailFields';
 
 const row = (desc, heading, label) => desc.sections.find((s) => s.heading === heading)?.rows.find((r) => r.label === label)?.value;
 
@@ -149,5 +149,23 @@ describe('other types', () => {
   it('an unknown type still gets a title', () => {
     expect(describeResource({ resourceType: 'Observation', code: { text: 'Heart rate' }, status: 'final' })).toEqual({ title: 'Heart rate', status: 'final', sections: [] });
     expect(conceptCode({ coding: [{ system: 'http://loinc.org', code: '8867-4' }] })).toBe('LOINC 8867-4');
+  });
+});
+
+describe('references', () => {
+  it('finds every bare reference in the rows, once', () => {
+    const desc = describeResource({
+      resourceType: 'CarePlan', status: 'active',
+      addresses: [{ reference: 'Condition/c1' }, { reference: 'Condition/c2' }],
+      careTeam: [{ reference: 'CareTeam/t1' }], encounter: { reference: 'Encounter/e1', display: 'Named visit' },
+    });
+    expect(findReferences(desc.sections)).toEqual(['Condition/c1', 'Condition/c2', 'CareTeam/t1']);
+  });
+  it('summarizes what a reference points at', () => {
+    expect(summarizeResource({ resourceType: 'Encounter', class: { display: 'ambulatory' }, period: { start: '2024-05-01' } })).toMatch(/ambulatory · .*2024/);
+    expect(summarizeResource({ resourceType: 'Condition', code: { text: 'Prediabetes' } })).toBe('Prediabetes');
+    expect(summarizeResource({ resourceType: 'CareTeam', participant: [{ member: { display: 'Dr. Elise948 Smitham825' } }, { member: { display: 'ATHOL MEMORIAL HOSPITAL' } }] })).toBe('Dr. Elise Smitham, ATHOL MEMORIAL HOSPITAL');
+    expect(summarizeResource({ resourceType: 'Practitioner', name: [{ given: ['Emilee283'], family: 'Halvorson124', prefix: ['Dr.'] }] })).toMatch(/Emilee.*Halvorson/);
+    expect(summarizeResource({ resourceType: 'Device' })).toBe('Device');
   });
 });

@@ -19,7 +19,8 @@ import { Box, Button, Paper, Stack, Typography } from '@mui/material';
 import { Code as CodeIcon } from '@mui/icons-material';
 import DialogFrame from '../../../common/DialogFrame';
 import StatusChip from './StatusChip';
-import { describeResource } from './resourceDetailFields';
+import { fhirClient } from '../../../../core/fhir/services/fhirClient';
+import { describeResource, findReferences, summarizeResource, REFERENCE_RE } from './resourceDetailFields';
 
 const TYPE_LABELS = {
   Condition: 'Condition',
@@ -31,13 +32,45 @@ const TYPE_LABELS = {
   DocumentReference: 'Document',
 };
 
-const Row = ({ label, value }) => (
+/**
+ * Synthea links encounters, conditions and care teams by id with no display
+ * name. The dialog reads each one once and shows a one-line summary in its
+ * place; until then the row names the type ("Encounter") rather than an id.
+ */
+const useResolvedReferences = (sections) => {
+  const [resolved, setResolved] = useState({});
+  const refs = findReferences(sections);
+  const key = refs.join('|');
+  useEffect(() => {
+    let cancelled = false;
+    refs.filter((ref) => !(ref in resolved)).forEach(async (ref) => {
+      const [type, id] = ref.split('/');
+      let label;
+      try {
+        label = summarizeResource(await fhirClient.read(type, id));
+      } catch {
+        label = type;
+      }
+      if (!cancelled) setResolved((prev) => ({ ...prev, [ref]: label || type }));
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return resolved;
+};
+
+const displayValue = (value, resolved) => String(value).split(', ').map((part) => {
+  if (!REFERENCE_RE.test(part)) return part;
+  return resolved[part] || part.split('/')[0];
+}).join(', ');
+
+const Row = ({ label, value, resolved }) => (
   <Box sx={{ display: 'grid', gridTemplateColumns: '140px 1fr', columnGap: 2, py: 0.5, alignItems: 'baseline' }}>
     <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
       {label}
     </Typography>
     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-      {String(value)}
+      {displayValue(value, resolved)}
     </Typography>
   </Box>
 );
@@ -46,8 +79,10 @@ const ResourceDetailDialog = ({ resource, open, onClose, onEdit, subtitle }) => 
   const [showFhir, setShowFhir] = useState(false);
   useEffect(() => { if (!open) setShowFhir(false); }, [open]);
 
+  const described = describeResource(resource);
+  const resolved = useResolvedReferences(described.sections);
   if (!resource) return null;
-  const { title, status, sections, text } = describeResource(resource);
+  const { title, status, sections, text } = described;
   const typeLabel = TYPE_LABELS[resource.resourceType] || resource.resourceType;
 
   return (
@@ -90,7 +125,7 @@ const ResourceDetailDialog = ({ resource, open, onClose, onEdit, subtitle }) => 
         {sections.map((s) => (
           <Box key={s.heading}>
             <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{s.heading}</Typography>
-            {s.rows.map((r) => <Row key={`${s.heading}-${r.label}`} label={r.label} value={r.value} />)}
+            {s.rows.map((r) => <Row key={`${s.heading}-${r.label}`} label={r.label} value={r.value} resolved={resolved} />)}
           </Box>
         ))}
 

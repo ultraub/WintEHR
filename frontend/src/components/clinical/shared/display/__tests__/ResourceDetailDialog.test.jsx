@@ -1,6 +1,10 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
+vi.mock('../../../../../core/fhir/services/fhirClient', () => ({
+  fhirClient: { read: vi.fn() },
+}));
+import { fhirClient } from '../../../../../core/fhir/services/fhirClient';
 import ResourceDetailDialog from '../ResourceDetailDialog';
 
 const condition = {
@@ -46,4 +50,23 @@ it('renders a note\'s decoded text', () => {
     },
   });
   expect(screen.getByText(text)).toBeTruthy();
+});
+
+it('reads a bare reference and shows what it points at', async () => {
+  fhirClient.read.mockResolvedValueOnce({
+    resourceType: 'Encounter', type: [{ text: 'General examination of patient' }], period: { start: '2026-03-06' },
+  });
+  setup({ resource: { ...condition, encounter: { reference: 'Encounter/e9' } } });
+  await waitFor(() => expect(screen.getByText(/General examination of patient · .*2026/)).toBeTruthy());
+  expect(fhirClient.read).toHaveBeenCalledWith('Encounter', 'e9');
+  expect(screen.queryByText('Encounter/e9')).toBeNull();
+});
+
+it('names the type when the reference cannot be read', async () => {
+  fhirClient.read.mockRejectedValueOnce(new Error('404'));
+  setup({ resource: { ...condition, encounter: { reference: 'Encounter/gone' } } });
+  await waitFor(() => expect(fhirClient.read).toHaveBeenCalled());
+  // the row label and its value both read "Encounter"; the id never shows
+  expect((await screen.findAllByText('Encounter')).length).toBe(2);
+  expect(screen.queryByText(/Encounter\/gone/)).toBeNull();
 });

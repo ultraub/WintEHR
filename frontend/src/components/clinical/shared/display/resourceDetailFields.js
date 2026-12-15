@@ -12,7 +12,7 @@
  */
 import { formatClinicalDate } from '../../../../core/fhir/utils/dateFormatUtils';
 import { getMedicationName, getMedicationDosageDisplay } from '../../../../core/fhir/utils/medicationDisplayUtils';
-import { cleanNamePart } from '../../../../utils/clinicalDisplay';
+import { cleanNamePart, formatPersonName } from '../../../../utils/clinicalDisplay';
 
 const SYSTEM_LABELS = [
   ['snomed', 'SNOMED'],
@@ -305,6 +305,47 @@ const describeDocument = (r) => {
         .map((a, i) => [a.title || `Attachment ${i + 1}`, [a.contentType, a.size && `${Math.round(a.size / 1024)} KB`, a.url && 'linked'].filter(Boolean).join(' · ')])),
     ]),
   };
+};
+
+/** A bare `Type/id` reference as a detail row shows it, before it is resolved. */
+export const REFERENCE_RE = /^[A-Z][A-Za-z]+\/[A-Za-z0-9\-.]{1,64}$/;
+
+/** Every bare reference in a described resource's rows: what the dialog resolves. */
+export const findReferences = (sections) => {
+  const refs = new Set();
+  sections.forEach((s) => s.rows.forEach((r) => {
+    String(r.value).split(', ').forEach((part) => { if (REFERENCE_RE.test(part)) refs.add(part); });
+  }));
+  return [...refs];
+};
+
+/** One line that stands in for a referenced resource once it has been read. */
+export const summarizeResource = (r) => {
+  if (!r) return null;
+  switch (r.resourceType) {
+    case 'Encounter':
+      return [conceptText(r.type?.[0]) || r.class?.display || 'Encounter', date(r.period?.start)].filter(Boolean).join(' · ');
+    case 'Condition':
+    case 'Observation':
+    case 'Procedure':
+    case 'ServiceRequest':
+      return conceptText(r.code) || r.resourceType;
+    case 'MedicationRequest':
+      return getMedicationName(r);
+    case 'Goal':
+      return conceptText(r.description) || 'Goal';
+    case 'CareTeam':
+      return (r.participant || []).map((p) => refText(p.member)).filter(Boolean).join(', ') || r.name || 'Care team';
+    case 'Practitioner':
+    case 'Patient':
+    case 'RelatedPerson':
+      return (r.name?.[0] && formatPersonName(r.name[0])) || r.resourceType;
+    case 'Organization':
+    case 'Location':
+      return r.name || r.resourceType;
+    default:
+      return r.resourceType;
+  }
 };
 
 const DESCRIBERS = {
