@@ -325,6 +325,9 @@ library LiveVaccineContraindication version '1.0.0'
 using FHIR version '4.0.1'
 include FHIRHelpers version '4.0.1' called FHIRHelpers
 
+codesystem "LOINC": 'http://loinc.org'
+code "CD4 count": '24467-3' from "LOINC"
+
 context Patient
 
 // Patient phenotype: severe immunocompromise per CDC ACIP definition.
@@ -333,10 +336,8 @@ context Patient
 define IsAdult: AgeInYears() >= 18
 
 define MostRecentCD4:
-  First([Observation] O
-    where exists (O.code.coding C where C.system = 'http://loinc.org'
-                                     and C.code = '24467-3')
-      and O.status in {'final', 'amended', 'corrected'}
+  First([Observation: "CD4 count"] O
+    where O.status in {'final', 'amended', 'corrected'}
       and (O.effective as FHIR.dateTime).value after Now() - 6 months
     sort by (effective as FHIR.dateTime).value desc)
 
@@ -403,13 +404,17 @@ filters them out. Drafts always need to align with the patient context to
 be visible to CQL. This is good — it keeps cross-patient leakage
 impossible at the engine level.
 
-**ValueSet retrievals can fail.** A retrieve like
-`[Immunization: "Live Replicating Vaccines"]` against a freshly-uploaded
-ValueSet can cause the entire library to fail compilation in this HAPI
-deployment — an orthogonal issue with HAPI's terminology cache (HSearch
-disabled). Workaround: use `where`-clause matching against known coding
-values, as in the worked example above. Both produce equivalent semantics;
-the where-clause version sidesteps the VS-expansion path entirely.
+**Put the code in the retrieve, not in a `where`.** `[Observation: "CD4
+count"]` asks HAPI for only the matching results. `[Observation] O where
+exists (O.code.coding C where C.code = '24467-3')` asks for every Observation
+the patient has and filters afterwards: seconds per retrieve on a long
+record, and the engine stops reading at 2,500 resources, so the newest
+results can be missing without any error. Declare a `code` (or a `concept`
+for several codes) and retrieve by it, as the CD4 example does. A
+`[Resource: "ValueSet name"]` retrieve against a ValueSet composed in the
+Studio works the same way: the Studio rewrites it to a concept of the
+ValueSet's codes when the service is saved, because this HAPI deployment
+cannot expand ValueSets inside a search (HSearch is disabled).
 
 **The `data` parameter is additive, not a replacement.** CQL retrieves
 still consult patient-compartment data (the persisted resources HAPI has

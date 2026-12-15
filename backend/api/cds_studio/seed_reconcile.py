@@ -172,7 +172,60 @@ async def reconcile_visual_services(db, hapi: HAPIFHIRClient) -> List[str]:
     """
     fixed = await migrate_legacy_condition_trees(db, hapi)
     fixed += await materialize_rule_services(db, hapi)
+    fixed += await refresh_legacy_inline_libraries(db, hapi)
     return list(dict.fromkeys(fixed))  # a migrated row is materialised too; name it once
+
+
+async def refresh_legacy_inline_libraries(db, hapi: HAPIFHIRClient) -> List[str]:
+    """Re-inline every ACTIVE CQL-executed row whose Library still carries
+    the pre-Dec-2026 `[Type] R where exists (R.code.coding ...)` form, which
+    fetched the patient's whole resource type (seconds per retrieve, and
+    silently truncated past 2,500 resources). The Library keeps its id and
+    version: only the CQL content changes, and the CR cache flush that
+    materialization already does makes the engine recompile it.
+    Returns the service ids refreshed.
+    """
+    import base64
+
+    from .cql_artifact_builder import LEGACY_INLINE_MARKER, inline_value_set_retrieves, rewrite_cql_library_directive
+    from .hapi_admin import flush_cr_caches
+
+    rows = (await db.execute(
+        select(VisualServiceConfig).where(
+            VisualServiceConfig.status == "ACTIVE",
+            VisualServiceConfig.service_type.in_(sorted(CQL_EXECUTED_SERVICE_TYPES)),
+        )
+    )).scalars().all()
+    done: List[str] = []
+    for service in rows:
+        if not service.cql_source or not service.library_canonical_url:
+            continue
+        library_id = service.library_canonical_url.rsplit("/", 1)[-1]
+        try:
+            library = await hapi.read("Library", library_id)
+        except FHIRClientError as exc:
+            if exc.status_code == 404:
+                continue
+            raise
+        content = next((c for c in library.get("content", []) if c.get("contentType") == "text/cql"), None)
+        if not content or not content.get("data"):
+            continue
+        current = base64.b64decode(content["data"]).decode("utf-8")
+        if LEGACY_INLINE_MARKER not in current:
+            continue
+        try:
+            fresh = await inline_value_set_retrieves(service.cql_source)
+            fresh = rewrite_cql_library_directive(fresh, library.get("name") or library_id, new_version=library.get("version") or "0.0.1")
+            content["data"] = base64.b64encode(fresh.encode("utf-8")).decode("ascii")
+            await hapi.update("Library", library_id, library)
+        except Exception as exc:  # noqa: BLE001 — one bad row must not stop the rest
+            logger.error("Could not refresh Library/%s for %s: %s", library_id, service.service_id, exc)
+            continue
+        logger.info("Refreshed Library/%s for %s: valueset retrieves now carry their codes", library_id, service.service_id)
+        done.append(service.service_id)
+    if done:
+        await flush_cr_caches()
+    return done
 
 
 # One reconcile per deployment, not one per uvicorn worker: the prod profile
