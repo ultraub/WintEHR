@@ -9,22 +9,17 @@ import {
   Box,
   Typography,
   Grid,
-  Card,
-  CardContent,
-  CardHeader,
   Button,
   IconButton,
   TextField,
   InputAdornment,
   Chip,
-  Avatar,
   List,
   ListItem,
   ListItemButton,
   ListItemIcon,
   ListItemText,
   ListItemSecondaryAction,
-  Divider,
   Tabs,
   Tab,
   Badge,
@@ -43,7 +38,6 @@ import {
   Tooltip,
   Paper,
   Stack,
-  LinearProgress,
   Collapse,
   Switch,
   FormControlLabel
@@ -51,12 +45,9 @@ import {
 import {
   Work as WorkIcon,
   Save as SaveIcon,
-  Folder as FolderIcon,
-  History as HistoryIcon,
   Star as StarIcon,
   StarBorder as StarBorderIcon,
   Search as SearchIcon,
-  FilterList as FilterIcon,
   MoreVert as MoreIcon,
   Delete as DeleteIcon,
   Edit as EditIcon,
@@ -64,14 +55,8 @@ import {
   Upload as UploadIcon,
   ContentCopy as CopyIcon,
   Code as CodeIcon,
-  Category as CategoryIcon,
-  Label as LabelIcon,
   QueryStats as StatsIcon,
-  Clear as ClearIcon,
-  Add as AddIcon,
-  PlayArrow as PlayIcon,
-  Share as ShareIcon,
-  LocalOffer as TagIcon
+  Clear as ClearIcon
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import { useQueryHistory } from '../hooks/useQueryHistory';
@@ -214,15 +199,17 @@ function QueryWorkspace({ onNavigate, onLoadQuery }) {
   // Handle load query
   const handleLoadQuery = useCallback((query) => {
     try {
-      const loadedQuery = query.id ? loadQuery(query.id) : query;
+      // A history entry has an id too, but only saved queries are looked up
+      // (that bumps their use count); a history row is loaded as it is.
+      const isSaved = savedQueries.some(q => q.id === query.id);
+      const loadedQuery = isSaved ? loadQuery(query.id) : query;
       if (onLoadQuery) {
         onLoadQuery(loadedQuery);
-        onNavigate('discovery'); // Navigate to discovery to run the query
       }
     } catch (error) {
       console.error('Failed to load query:', error);
     }
-  }, [loadQuery, onLoadQuery, onNavigate]);
+  }, [savedQueries, loadQuery, onLoadQuery]);
 
   // Handle delete query
   const handleDeleteQuery = useCallback((queryId) => {

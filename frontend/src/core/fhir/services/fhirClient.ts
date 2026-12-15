@@ -1157,6 +1157,39 @@ class FHIRClient {
   }
 
   /**
+   * Fetch one page of a search by the URL a Bundle link carries (next,
+   * previous, first, last). HAPI's paging links point at the server root
+   * (`.../fhir/R4?_getpages=...`), so the URL is requested as given rather
+   * than rebuilt from a resource type.
+   */
+  async fetchPage<T extends FHIRResource>(url: string): Promise<SearchResult<T>> {
+    const requestKey = this.createRequestKey('GET', url);
+
+    return this.executeWithDeduplication(requestKey, () =>
+      this.queueRequest(async () => {
+        const response = await this.httpClient.get<Bundle>(url);
+        // FHIRResourceContext's response interceptor may already have turned
+        // the Bundle into { resources, total, bundle }; read either shape.
+        const data = response.data as any;
+        const bundle: Bundle = data?.resourceType === 'Bundle'
+          ? data
+          : (data?.bundle || { resourceType: 'Bundle', type: 'searchset' });
+        const resources = (data?.resources !== undefined
+          ? data.resources
+          : (bundle.entry?.map(entry => entry.resource) || [])) as T[];
+        const pagination = this.extractPaginationInfo(bundle);
+
+        return {
+          resources,
+          total: bundle.total || data?.total || resources.length,
+          bundle,
+          pagination
+        };
+      })
+    );
+  }
+
+  /**
    * Fetch the next page of search results using the pagination URL
    *
    * FHIR R4 bundle pagination: When a search returns more results than
@@ -1178,25 +1211,7 @@ class FHIRClient {
       return null;
     }
 
-    // Create request key for deduplication
-    const requestKey = this.createRequestKey('GET', nextUrl);
-
-    return this.executeWithDeduplication(requestKey, () =>
-      this.queueRequest(async () => {
-        // The next URL is a full URL from the server, fetch it directly
-        const response = await this.httpClient.get<Bundle>(nextUrl);
-        const bundle = response.data;
-        const resources = (bundle.entry?.map(entry => entry.resource) || []) as T[];
-        const pagination = this.extractPaginationInfo(bundle);
-
-        return {
-          resources,
-          total: bundle.total || resources.length,
-          bundle,
-          pagination
-        };
-      })
-    );
+    return this.fetchPage<T>(nextUrl);
   }
 
   /**

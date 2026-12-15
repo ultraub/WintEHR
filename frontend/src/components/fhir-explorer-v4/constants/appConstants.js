@@ -8,8 +8,7 @@
 export const APP_MODES = {
   DASHBOARD: 'dashboard',
   DISCOVERY: 'discovery',
-  QUERY_BUILDING: 'query-building',
-  VISUALIZATION: 'visualization'
+  QUERY_BUILDING: 'query-building'
 };
 
 export const DISCOVERY_VIEWS = {
@@ -20,12 +19,5 @@ export const DISCOVERY_VIEWS = {
 
 export const QUERY_VIEWS = {
   STUDIO: 'studio',
-  NATURAL_LANGUAGE: 'natural-language',
   WORKSPACE: 'workspace'
-};
-
-export const VISUALIZATION_VIEWS = {
-  CHARTS: 'charts',
-  TIMELINE: 'timeline',
-  NETWORK: 'network'
 };

@@ -512,6 +512,44 @@ describe('FHIRClient', () => {
     });
   });
 
+  describe('Paging by Bundle link', () => {
+    const next = 'http://host/fhir/R4?_getpages=abc&_getpagesoffset=10&_count=10';
+    const page = {
+      resourceType: 'Bundle', type: 'searchset', total: 71301,
+      link: [{ relation: 'self', url: next }, { relation: 'previous', url: 'http://host/fhir/R4?_getpages=abc&_getpagesoffset=0&_count=10' }],
+      entry: [{ resource: { resourceType: 'Observation', id: 'o1' } }, { resource: { resourceType: 'Observation', id: 'o2' } }],
+    };
+
+    test('fetchPage requests the link as given and reads a raw Bundle', async () => {
+      mockAxiosInstance.get.mockResolvedValue({ data: page });
+      const result = await client.fetchPage(next);
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(next);
+      expect(result.resources.map((r: any) => r.id)).toEqual(['o1', 'o2']);
+      expect(result.total).toBe(71301);
+      expect(result.pagination.hasPrevPage).toBe(true);
+      expect(result.pagination.hasNextPage).toBe(false);
+    });
+
+    test('fetchPage reads a Bundle the context interceptor already standardized', async () => {
+      // FHIRResourceContext turns every Bundle into { resources, total, bundle }
+      // before the client sees it; the page used to come back empty.
+      mockAxiosInstance.get.mockResolvedValue({
+        data: { resources: page.entry.map(e => e.resource), total: 71301, bundle: page },
+      });
+      const result = await client.fetchPage(next);
+      expect(result.resources).toHaveLength(2);
+      expect(result.total).toBe(71301);
+      expect(result.pagination.prevUrl).toContain('_getpagesoffset=0');
+    });
+
+    test('fetchNextPage follows the previous result\'s next link', async () => {
+      mockAxiosInstance.get.mockResolvedValue({ data: page });
+      const result = await client.fetchNextPage({ resources: [], total: 0, bundle: page, pagination: { hasNextPage: true, hasPrevPage: false, nextUrl: next, prevUrl: null, selfUrl: null, firstUrl: null, lastUrl: null } } as any);
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(next);
+      expect(result?.resources).toHaveLength(2);
+    });
+  });
+
   describe('Interceptors', () => {
     test('should add custom interceptors', () => {
       const requestInterceptor = (config: any) => config;

@@ -1,8 +1,8 @@
 # FHIR Explorer v4 — module reference
 
-Interactive FHIR R4 browser: build queries, browse the resource catalog, map
-relationships, inspect schemas, and visualize patient data. Reached at the
-`/fhir-explorer` route (and `/fhir-explorer/query-studio-enhanced` standalone).
+Interactive FHIR R4 browser: browse the resource catalog, inspect schemas,
+map relationships, and build and run queries. Reached at the `/fhir-explorer`
+route (and `/fhir-explorer/query-studio-enhanced` standalone).
 
 **Inherits** root + `frontend/CLAUDE.md` + `frontend/src/CLAUDE.md` patterns
 (`fhirClient` is the FHIR client, contexts for shared state, relative imports,
@@ -13,9 +13,10 @@ below.
 
 ## Start here
 
-- `core/FHIRExplorerApp.jsx` — the app shell. Owns `currentMode` / `currentView`
-  state, runs initial-data load, and routes each mode to a feature component.
-  This is the entry the router renders.
+- `core/FHIRExplorerApp.jsx` — the app shell. Owns `currentMode` /
+  `currentView` / `viewPayload` state, runs the one-time warm-up load, and
+  routes each mode to a feature component. This is the entry the router
+  renders.
 - `core/UnifiedLayout.jsx` — navigation chrome (mode/view switcher).
 - `core/DashboardHome.jsx` — landing view.
 - `constants/appConstants.js` — `APP_MODES` and the per-mode view enums. This is
@@ -25,53 +26,70 @@ below.
 
 ## Mode / view structure
 
-The app is organized as four modes, each with its own views — defined in
+The app is organized as three modes, each with its own views — defined in
 `constants/appConstants.js`, not derivable from anything else:
 
 | `APP_MODES` | Views (`*_VIEWS`) | Feature components |
 |---|---|---|
 | `DASHBOARD` | — | `core/DashboardHome.jsx` |
 | `DISCOVERY` | `CATALOG`, `SCHEMA`, `RELATIONSHIPS` | `discovery/ResourceCatalog`, `SchemaExplorer`, `RelationshipMapper` |
-| `QUERY_BUILDING` | `STUDIO`, `NATURAL_LANGUAGE`, `WORKSPACE` | `query-building/QueryStudioEnhanced`, `NaturalLanguageInterface`, `workspace/QueryWorkspace` |
-| `VISUALIZATION` | `CHARTS`, `TIMELINE`, `NETWORK` | `visualization/DataCharts`, `PatientTimeline`, `NetworkDiagram` |
+| `QUERY_BUILDING` | `STUDIO`, `WORKSPACE` | `query-building/QueryStudioEnhanced`, `workspace/QueryWorkspace` |
 
 Adding a feature means: add the view to the right `*_VIEWS` enum, then wire it
 into `FHIRExplorerApp`'s render switch. Nothing is auto-discovered.
 
+A Natural Language view and a Visualization mode (charts, timeline, network
+diagram) were removed in the 2025-12 cleanup: they ran on the 20-patient
+warm-up sample while presenting it as the data set, and the network diagram
+threw on any resource type outside its cluster table. Do not bring them back
+on the same footing; a visualization needs its own query, not the sample.
+
+### Navigation carries a payload
+
+`handleModeChange(mode, view, payload)` stores `payload` as `viewPayload`,
+which the shell passes to the view it renders: `{ resourceType }` to
+`SchemaExplorer` (`initialResourceType`) and to `QueryStudioEnhanced`
+(preselects the type), `{ query }` to `QueryStudioEnhanced` (`initialQuery`,
+runs on arrival). The dashboard's sample queries, the catalog's Explore and
+Query buttons and the workspace's Load all go through this. A view that
+needs a handoff reads the payload; it does not reach into another view.
+
+### The shell's spinner shows once
+
+`FHIRExplorerApp` shows its loading screen until the first warm-up load has
+finished (`warmedUp`), and never again. The shared `FHIRResourceContext`
+flags a resource type as loading during any search, including the Studio's,
+and gating the view on that flag swapped the mounted view for a spinner and
+lost its state mid-query. Do not reintroduce a `fhirData.loading` gate
+around `renderCurrentView()`.
+
 ---
 
-## Live components vs. orphaned code
+## How queries execute
 
-`FHIRExplorerApp` is the only consumer. Verify a component is actually mounted
-before editing it — several files in `query-building/` are **orphaned** (not
-imported anywhere in `src`):
+The Studio (`query-building/QueryStudioEnhanced.jsx`, the only query
+interface; the earlier `QueryStudio` / `VisualQueryBuilder` /
+`QueryPlayground` iterations are deleted) calls the `fhirClient` singleton
+(`core/fhir/services/fhirClient`) directly:
 
-- **Live query interface**: `query-building/QueryStudioEnhanced.jsx`. Used by
-  `FHIRExplorerApp` (the `STUDIO` view) and by the standalone route
-  `/fhir-explorer/query-studio-enhanced`.
-- **Orphaned** — imported nowhere, do not extend: `query-building/QueryStudio.jsx`,
-  `query-building/VisualQueryBuilder.jsx`, `query-building/QueryPlayground.jsx`.
-  They are earlier iterations superseded by `QueryStudioEnhanced`.
+- `executeQuery` splits the query string on `?` and `&`, keeps everything
+  after the first `=` of each pair as the value, adds `_total=accurate`
+  (HAPI omits `Bundle.total` otherwise and the client then reports the page
+  size as the count), and records the run through the shell's
+  `useQueryHistory` hook, which is what fills the dashboard's recent
+  activity and the workspace's history.
+- Paging follows the Bundle's `next` / `previous` links through
+  `fhirClient.fetchPage(url)`. HAPI's links point at the server root
+  (`/fhir/R4?_getpages=…`), so a resource type cannot be read off them;
+  rebuilding the search from the URL produced `GET /fhir/R4/R4` (404).
 
----
-
-## How queries actually execute (two paths)
-
-There are two distinct FHIR-fetch paths in this module — know which one a
-component is on:
-
-1. **`fhirClient.search()` directly** — `QueryStudioEnhanced.jsx` and the
-   orphaned `QueryStudio.jsx` import the `fhirClient` singleton (named export)
-   from `core/fhir/services/fhirClient` and call `.search(resourceType,
-   params)`. This is the live path.
-2. **`useFHIRData` → context** — `hooks/useFHIRData.js` wraps `FHIRResourceContext`
-   and exposes `searchResources`; the orphaned `VisualQueryBuilder.jsx` /
-   `QueryPlayground.jsx` and `NaturalLanguageInterface.jsx` use it.
-
-`FHIRExplorerApp` itself loads initial data through `useFHIRResource()`
-(`FHIRResourceContext`), not `fhirClient`. **No component here fetches FHIR with
-raw `fetch` against a hardcoded `http://localhost:8888/fhir` URL** — the prior
-doc's `executeFHIRQuery` example was wrong. Hardcoding the HAPI URL breaks every
+Everything else reads the shared `FHIRResourceContext`: the shell's warm-up
+load and the `fhirData` sample it builds for the dashboard and the catalog
+(`hooks/useFHIRData.js` is a second facade over the same context, used by
+the catalog and the relationship mapper). That sample is 20 patients plus
+a few resources of the first; label it as a sample, never as the data set.
+**No component here fetches FHIR with raw `fetch` against a hardcoded
+`http://localhost:8888/fhir` URL.** Hardcoding the HAPI URL breaks every
 non-localhost deployment; always go through `fhirClient` or the context.
 
 ---
@@ -81,42 +99,35 @@ non-localhost deployment; always go through `fhirClient` or the context.
 ```
 fhir-explorer-v4/
 ├── core/          FHIRExplorerApp · UnifiedLayout · DashboardHome
+│                  __tests__/  FHIRExplorerApp · DashboardHome
 ├── discovery/     ResourceCatalog · ResourceDetailsPanel · SchemaExplorer
-│                  RelationshipMapper (+ FilterPanel, ErrorBoundary)
-├── query-building/  QueryStudioEnhanced (live) · NaturalLanguageInterface
-│                    QueryStudio · VisualQueryBuilder · QueryPlayground (orphaned)
-│                    utils/naturalLanguageProcessor.js
-│                    __tests__/QueryStudioEnhanced.test.js
-│                    (the parameter-builder components/ subtree was dead and
-│                    deleted in the dead-code purge — docs/ARCHITECTURE_DEBT.md)
-├── visualization/   DataCharts · PatientTimeline · NetworkDiagram
-│                    components/  ChartTypeSelector · NetworkControls
-│                                 VitalSignsChart (TimelineControls deleted — dead)
-│                    utils/  forceNetwork.js · timelineExport.js
-├── hooks/         useFHIRData · useQueryHistory · useUserPreferences
-│                  (useFHIRExplorerTheme deleted — dead)
+│                  RelationshipMapper · RelationshipFilterPanel
+├── query-building/  QueryStudioEnhanced · __tests__/QueryStudioEnhanced.test.js
+├── hooks/         useFHIRData · useQueryHistory
 ├── workspace/     QueryWorkspace.jsx
-├── components/    ErrorBoundary.jsx
+├── components/    ErrorBoundary.jsx   (the one boundary; wraps the mapper too)
 └── constants/     appConstants.js · fhirResources.js
 ```
 
-Names the prior doc claimed that **do not exist**: `hooks/useFHIRQuery.js`,
-`useResourceSearch.js`, `useQueryBuilder.js` (actual hooks are the four above);
-`constants/fhirResourceTypes.js`, `searchParameters.js`, `queryTemplates.js`
-(actual: `appConstants.js`, `fhirResources.js`); `workspace/WorkspaceManager.jsx`
-(actual: `QueryWorkspace.jsx`); `components/ResourceCard.jsx` (actual:
-`ErrorBoundary.jsx`). There are no `README.md` files in the subdirectories.
+`constants/fhirResources.js` is the 45-type search-parameter table the Studio
+uses (R4 names: `operational-status`, `signature-type`; Procedure has no
+`outcome`). `ResourceCatalog.jsx` still carries its own 13-type table with
+descriptions and difficulty for the catalog cards; the two overlap but serve
+different screens.
 
 ---
 
 ## Conventions
 
 - Components are `.jsx`; hooks/utils/constants are `.js`.
-- `useQueryHistory` persists recent queries (used by `FHIRExplorerApp`);
-  `useUserPreferences` persists UI prefs. Both are local-storage backed.
-- `RelationshipMapper` uses a force-directed graph (`visualization/utils/
-  forceNetwork.js`) and is wrapped in `RelationshipMapperErrorBoundary` because
-  graph rendering can throw on malformed reference data.
+- `useQueryHistory` persists recent and saved queries in localStorage. Each
+  call to the hook holds its own copy of that state, so the shell calls it
+  once and hands the result down (`useQueryHistory={() => queryHistoryHook}`
+  to the Studio, `queryHistory` to the dashboard). The workspace still calls
+  the hook itself and reads the same storage.
+- `RelationshipMapper` draws its own D3 force graph and is wrapped in
+  `FHIRExplorerErrorBoundary` because graph rendering can throw on malformed
+  reference data.
 
 ## Out of scope here
 
@@ -129,8 +140,10 @@ Names the prior doc claimed that **do not exist**: `hooks/useFHIRQuery.js`,
 
 | Symptom | Look at |
 |---|---|
-| Edited a query builder, nothing changed | Likely edited an orphaned file — live one is `QueryStudioEnhanced.jsx`. |
 | New view not appearing | View not added to its `*_VIEWS` enum or not wired into `FHIRExplorerApp`'s switch. |
-| Query returns nothing | Check which path the component is on — `fhirClient.search` vs `useFHIRData.searchResources`. |
-| Relationship graph crashes | `RelationshipMapper` malformed-reference handling; error caught by `RelationshipMapperErrorBoundary`. |
+| Dashboard / catalog button lands on the wrong view or an empty Studio | The `onNavigate` call is missing its payload, or the target view ignores `viewPayload`. |
+| "N found" equals the page size | `_total=accurate` dropped from the Studio's search. |
+| Next Page 404s with "Unknown resource type" | Paging went through `fhirClient.search` instead of `fetchPage(url)`. |
+| A view resets mid-query | Something gates `renderCurrentView()` on `fhirData.loading` again. |
+| Relationship graph crashes | `RelationshipMapper` malformed-reference handling; error caught by `FHIRExplorerErrorBoundary`. |
 | Explorer loads no initial data | `FHIRExplorerApp` `loadInitialData` effect — depends on `FHIRResourceContext` being mounted (route wraps it in `AppProviders`). |

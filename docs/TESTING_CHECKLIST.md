@@ -356,7 +356,11 @@ HAPI FHIR: http://localhost:8888/fhir
 - [ ] **Build complex query** - Create multi-parameter search
   - Expected: Query builder functional
 - [ ] **Execute query** - Run the search
-  - Expected: Results returned with timing
+  - Expected: Results returned with timing; "N found" is the server's total, not the page size
+- [ ] **Page through results** - Run `Observation?category=vital-signs`, click Next Page, then Previous Page
+  - Expected: Each page loads; no 404 in the console
+- [ ] **Hand-offs into the Studio** - Dashboard sample query Execute; Catalog card Query; Workspace saved-query Load
+  - Expected: The Studio opens with that query already run
 - [ ] **Export results** - Download query results
   - Expected: JSON/CSV export available
 - [ ] **Save query** - Save query for reuse

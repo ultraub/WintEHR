@@ -8,32 +8,15 @@
  * - Progressive learning system
  */
 
-import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Box,
   useMediaQuery,
   useTheme,
   GlobalStyles,
-  Fade,
   LinearProgress,
-  Typography,
-  Button,
-  Container,
-  Paper,
-  Grid,
-  Card,
-  CardContent,
-  CardHeader
+  Typography
 } from '@mui/material';
-import {
-  Refresh as RefreshIcon,
-  Dashboard as DashboardIcon,
-  Search as SearchIcon,
-  AccountTree as TreeIcon,
-  Psychology as AIIcon
-} from '@mui/icons-material';
-import { alpha } from '@mui/material/styles';
-
 // Core components
 import UnifiedLayout from './UnifiedLayout';
 import DashboardHome from './DashboardHome';
@@ -43,20 +26,14 @@ import FHIRExplorerErrorBoundary from '../components/ErrorBoundary';
 import ResourceCatalog from '../discovery/ResourceCatalog';
 import SchemaExplorer from '../discovery/SchemaExplorer';
 import RelationshipMapper from '../discovery/RelationshipMapper';
-import RelationshipMapperErrorBoundary from '../discovery/RelationshipMapperErrorBoundary';
 import QueryStudioEnhanced from '../query-building/QueryStudioEnhanced';
-import NaturalLanguageInterface from '../query-building/NaturalLanguageInterface';
-import PatientTimeline from '../visualization/PatientTimeline';
-import DataCharts from '../visualization/DataCharts';
-import NetworkDiagram from '../visualization/NetworkDiagram';
 import QueryWorkspace from '../workspace/QueryWorkspace';
 
 // Application constants
 import {
   APP_MODES,
   DISCOVERY_VIEWS,
-  QUERY_VIEWS,
-  VISUALIZATION_VIEWS
+  QUERY_VIEWS
 } from '../constants/appConstants';
 
 // Hooks
@@ -68,8 +45,10 @@ import { useQueryHistory } from '../hooks/useQueryHistory';
 function FHIRExplorerApp({ embedded = false }) {
   const [currentMode, setCurrentMode] = useState(APP_MODES.DASHBOARD);
   const [currentView, setCurrentView] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [loadedQuery, setLoadedQuery] = useState(null);
+  // What the view was opened with: a resource type for the schema explorer,
+  // a query for the studio. Set by handleModeChange.
+  const [viewPayload, setViewPayload] = useState(null);
+  const [warmedUp, setWarmedUp] = useState(false);
   
   // Use the theme from Material-UI ThemeProvider
   const theme = useTheme();
@@ -120,6 +99,8 @@ function FHIRExplorerApp({ embedded = false }) {
         }
       } catch (error) {
         console.warn('Explorer cache warm-up failed:', error);
+      } finally {
+        setWarmedUp(true);
       }
     };
 
@@ -207,18 +188,20 @@ function FHIRExplorerApp({ embedded = false }) {
   const useFHIRDataCallback = useCallback(() => fhirData, [fhirData]);
 
   // Navigation handlers
-  const handleModeChange = useCallback((mode, view = '') => {
-    setLoading(true);
+  const handleModeChange = useCallback((mode, view = '', payload = null) => {
     setCurrentMode(mode);
     setCurrentView(view);
-    setTimeout(() => setLoading(false), 300);
+    setViewPayload(payload);
   }, []);
 
   // Theme toggle is now handled by MedicalThemeContext
 
   // Render current view
   const renderCurrentView = () => {
-    if (loading || fhirData.loading) {
+    // Only the first warm-up shows the shell's spinner. Any later search
+    // also flags a type as loading in the shared context; swapping the view
+    // out then unmounted it mid-query and lost its state.
+    if (!warmedUp && !fhirData.hasData) {
       return (
         <Box sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', height: '400px' }}>
           <LinearProgress sx={{ width: '300px', mb: 2 }} />
@@ -238,12 +221,12 @@ function FHIRExplorerApp({ embedded = false }) {
           case DISCOVERY_VIEWS.CATALOG:
             return <ResourceCatalog onNavigate={handleModeChange} useFHIRData={() => fhirData} />;
           case DISCOVERY_VIEWS.SCHEMA:
-            return <SchemaExplorer onNavigate={handleModeChange} useFHIRData={() => fhirData} />;
+            return <SchemaExplorer useFHIRData={useFHIRDataCallback} initialResourceType={viewPayload?.resourceType} />;
           case DISCOVERY_VIEWS.RELATIONSHIPS:
             return (
-              <RelationshipMapperErrorBoundary>
-                <RelationshipMapper onNavigate={handleModeChange} useFHIRData={useFHIRDataCallback} />
-              </RelationshipMapperErrorBoundary>
+              <FHIRExplorerErrorBoundary>
+                <RelationshipMapper useFHIRData={useFHIRDataCallback} />
+              </FHIRExplorerErrorBoundary>
             );
           default:
             return <ResourceCatalog onNavigate={handleModeChange} useFHIRData={() => fhirData} />;
@@ -252,42 +235,16 @@ function FHIRExplorerApp({ embedded = false }) {
       case APP_MODES.QUERY_BUILDING:
         switch (currentView) {
           case QUERY_VIEWS.STUDIO:
-            return <QueryStudioEnhanced onNavigate={handleModeChange} useFHIRData={() => fhirData} useQueryHistory={() => queryHistoryHook} />;
-          case QUERY_VIEWS.NATURAL_LANGUAGE:
-            return <NaturalLanguageInterface onNavigate={handleModeChange} useFHIRData={() => fhirData} useQueryHistory={() => queryHistoryHook} />;
+            return <QueryStudioEnhanced useQueryHistory={() => queryHistoryHook} initialQuery={viewPayload?.query} initialResourceType={viewPayload?.resourceType} />;
           case QUERY_VIEWS.WORKSPACE:
-            return <QueryWorkspace 
-              onNavigate={handleModeChange} 
-              onLoadQuery={(query) => {
-                // Set the loaded query in the appropriate component
-                setLoadedQuery(query);
-                handleModeChange(APP_MODES.QUERY_BUILDING, QUERY_VIEWS.STUDIO);
-              }}
+            return <QueryWorkspace
+              onNavigate={handleModeChange}
+              onLoadQuery={(query) => handleModeChange(APP_MODES.QUERY_BUILDING, QUERY_VIEWS.STUDIO, { query: query.query })}
             />;
           default:
-            return <QueryStudioEnhanced onNavigate={handleModeChange} useFHIRData={() => fhirData} useQueryHistory={() => queryHistoryHook} />;
+            return <QueryStudioEnhanced useQueryHistory={() => queryHistoryHook} initialQuery={viewPayload?.query} initialResourceType={viewPayload?.resourceType} />;
         }
-        
-      case APP_MODES.VISUALIZATION:
-        switch (currentView) {
-          case VISUALIZATION_VIEWS.CHARTS:
-            return <DataCharts onNavigate={handleModeChange} fhirData={fhirData} />;
-          case VISUALIZATION_VIEWS.TIMELINE:
-            return <PatientTimeline fhirData={fhirData} onNavigate={handleModeChange} />;
-          case VISUALIZATION_VIEWS.NETWORK:
-            return <NetworkDiagram onNavigate={handleModeChange} fhirData={fhirData} />;
-          default:
-            return (
-              <Container maxWidth="lg" sx={{ py: 4 }}>
-                <Typography variant="h4" gutterBottom>Data Visualization</Typography>
-                <Typography variant="body1" color="text.secondary">
-                  Advanced visualization features coming in Phase 3
-                </Typography>
-              </Container>
-            );
-        }
-        
-        
+
       default:
         return <DashboardHome onNavigate={handleModeChange} fhirData={fhirData} queryHistory={queryHistoryHook.queryHistory} />;
     }
@@ -315,15 +272,12 @@ function FHIRExplorerApp({ embedded = false }) {
             currentView={currentView}
             onModeChange={handleModeChange}
             isMobile={isMobile}
-            fhirData={fhirData}
             dataLoading={fhirData.loading}
             autoCollapse={false}
           >
-            <Fade in={!loading} timeout={300}>
-              <Box>
-                {renderCurrentView()}
-              </Box>
-            </Fade>
+            <Box>
+              {renderCurrentView()}
+            </Box>
           </UnifiedLayout>
         </Box>
       </FHIRExplorerErrorBoundary>
@@ -331,12 +285,5 @@ function FHIRExplorerApp({ embedded = false }) {
   );
 }
 
-// Re-export constants for backward compatibility
-export {
-  APP_MODES,
-  DISCOVERY_VIEWS,
-  QUERY_VIEWS,
-  VISUALIZATION_VIEWS
-} from '../constants/appConstants';
 
 export default FHIRExplorerApp;
