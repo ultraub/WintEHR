@@ -76,7 +76,7 @@ const QUICK_ACTIONS = [
     view: DISCOVERY_VIEWS.CATALOG
   },
   {
-    title: 'Query Studio ✨',
+    title: 'Query Studio',
     description: 'Enhanced query building with live values',
     icon: <BuildIcon />,
     color: '#f57c00',
