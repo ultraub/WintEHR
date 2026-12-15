@@ -1,5 +1,5 @@
 import {
-  availableColumnsFor, defaultColumnsFor, cellValue, columnLabel, pageInfo, formatCount, formatFhirDate,
+  availableColumnsFor, defaultColumnsFor, cellValue, columnLabel, cellLayout, pageInfo, formatCount, formatFhirDate,
 } from '../resultColumns';
 
 const obs = {
@@ -54,6 +54,14 @@ describe('result columns', () => {
     expect(columnLabel('clinicalStatus')).toBe('Clinical status');
     expect(columnLabel('subject')).toBe('Patient');
     expect(columnLabel('somethingElse')).toBe('SomethingElse');
+  });
+
+  it('ids and bare references are one monospace line; dates do not wrap', () => {
+    expect(cellLayout('id', 'p4d-clin-hf002-lab-bun-v3')).toBe('mono');
+    expect(cellLayout('subject', 'Patient/p4d-hf-001')).toBe('mono');
+    expect(cellLayout('subject', 'Eleanor Bennett')).toBe('wrap');
+    expect(cellLayout('effective', 'Nov 19, 2026 15:10')).toBe('nowrap');
+    expect(cellLayout('code', 'Urea nitrogen')).toBe('wrap');
   });
 
   it('dates keep their precision', () => {

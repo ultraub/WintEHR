@@ -70,6 +70,23 @@ export const defaultColumnsFor = (resources = []) => {
 /** Fields whose values are identifiers and read best in the monospace face. */
 export const isMonospaceColumn = (field) => field === 'id' || field === 'identifier';
 
+const DATE_COLUMNS = new Set([
+  'effective', 'onset', 'performed', 'occurrence', 'recordedDate', 'authoredOn',
+  'whenHandedOver', 'date', 'birthDate', 'lastUpdated', 'period',
+]);
+const BARE_REFERENCE = /^[A-Z][A-Za-z]+\/\S+$/;
+
+/**
+ * How a cell lays out its text: 'mono' (one line, monospace, copyable:
+ * ids and bare references such as Patient/abc), 'nowrap' (dates), or
+ * 'wrap' (everything else).
+ */
+export const cellLayout = (field, text) => {
+  if (isMonospaceColumn(field) || BARE_REFERENCE.test(text || '')) return 'mono';
+  if (DATE_COLUMNS.has(field)) return 'nowrap';
+  return 'wrap';
+};
+
 /* ------------------------------------------------------------ cell values */
 
 const DATE_ONLY = /^\d{4}(-\d{2}(-\d{2})?)?$/;

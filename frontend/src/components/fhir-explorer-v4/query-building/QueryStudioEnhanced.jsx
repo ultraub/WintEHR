@@ -100,7 +100,7 @@ import Editor from '@monaco-editor/react';
 import { debounce } from 'lodash';
 import { extractBundleResources } from '../../../core/fhir/utils/bundleUtils';
 import {
-  availableColumnsFor, defaultColumnsFor, cellValue, columnLabel, isMonospaceColumn, pageInfo, formatCount,
+  availableColumnsFor, defaultColumnsFor, cellValue, columnLabel, cellLayout, pageInfo, formatCount,
 } from './utils/resultColumns';
 
 // Configuration
@@ -1263,7 +1263,9 @@ const ResultCell = ({ resource, field }) => {
   const theme = useTheme();
   const text = cellValue(resource, field);
   if (!text) return <TableCell sx={{ color: 'text.disabled' }}>–</TableCell>;
-  if (isMonospaceColumn(field)) {
+  const layout = cellLayout(field, text);
+  if (layout === 'nowrap') return <TableCell sx={{ whiteSpace: 'nowrap' }}>{text}</TableCell>;
+  if (layout === 'mono') {
     return (
       <TableCell sx={{ maxWidth: 220 }}>
         <Tooltip title={`${text} (click to copy)`} enterDelay={600}>
