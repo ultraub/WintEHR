@@ -1,954 +1,245 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>WintEHR — a working EHR for teaching healthcare IT</title>
-<meta name="description" content="WintEHR is an open-source, FHIR-native electronic health record built for education: classroom demos, hands-on labs, capstones, and learning FHIR R4, CDS Hooks, and real clinical workflows on synthetic data.">
-<link rel="icon" type="image/png" href="assets/favicon-32.png">
-<meta property="og:title" content="WintEHR — a working EHR for teaching healthcare IT">
-<meta property="og:description" content="Place an order and watch the MedicationRequest land in a real HAPI FHIR server. Open-source, synthetic data only, built to be extended.">
-<meta property="og:type" content="website">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WintEHR — an open-source, FHIR-native EHR for education and development</title>
+<meta name="description" content="WintEHR is an open-source electronic health record built on FHIR R4, CDS Hooks, SMART on FHIR, DICOM and OMOP, with synthetic patients only. A system to learn healthcare IT on and a test environment to build against.">
+<link rel="icon" href="assets/favicon-32.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Bricolage+Grotesque:opsz,wght@12..96,700&display=swap" rel="stylesheet">
 <style>
-:root{
-  --ink:#0f2f2b;
-  --ink-soft:#3d5a55;
-  --teal:#0e7569;
-  --teal-deep:#0a5a50;
-  --teal-bright:#12a48f;
-  --mint:#e7f3f0;
-  --mint-deep:#d3e8e3;
-  --paper:#fbfaf6;
-  --card:#ffffff;
-  --line:#dbe7e3;
-  --amber:#9a5b07;
-  --amber-bg:#fcf3e2;
-  --amber-line:#ecd9b0;
-  --red:#b3403a;
-  --code-bg:#0d2320;
-  --code-ink:#c9e5df;
-  --shadow-soft:0 1px 2px rgba(15,47,43,.05),0 8px 24px rgba(15,47,43,.07);
-  --shadow-deep:0 2px 6px rgba(15,47,43,.08),0 24px 60px rgba(15,47,43,.14);
-  --serif:"Fraunces",Georgia,serif;
-  --sans:"Public Sans",-apple-system,"Segoe UI",sans-serif;
-  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
-}
-*{margin:0;padding:0;box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:84px}
-body{
-  font-family:var(--sans);color:var(--ink);background:var(--paper);
-  line-height:1.6;font-size:16px;-webkit-font-smoothing:antialiased;
-}
-img{max-width:100%;display:block}
-a{color:var(--teal);text-decoration:none}
-a:hover{text-decoration:underline}
-.wrap{max-width:1140px;margin:0 auto;padding:0 24px}
-
-/* ---------- nav ---------- */
-.nav{
-  position:sticky;top:0;z-index:50;background:rgba(251,250,246,.88);
-  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
-  border-bottom:1px solid var(--line);
-}
-.nav-inner{display:flex;align-items:center;gap:32px;height:64px}
-.brand{display:flex;align-items:center;gap:10px;font-family:var(--serif);font-weight:600;font-size:21px;color:var(--ink)}
-.brand:hover{text-decoration:none}
-.brand svg{flex:none}
-.nav-links{display:flex;gap:26px;margin-left:auto;align-items:center}
-.nav-links a{color:var(--ink-soft);font-size:14.5px;font-weight:500}
-.nav-links a:hover{color:var(--teal-deep);text-decoration:none}
-.nav-gh{
-  display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:8px;
-  background:var(--ink);color:#fff !important;font-weight:600;font-size:14px;
-  transition:background .2s;
-}
-.nav-gh:hover{background:var(--teal-deep);text-decoration:none}
-@media(max-width:800px){.nav-links a:not(.nav-gh){display:none}}
-
-/* ---------- hero ---------- */
-.hero{
-  position:relative;overflow:hidden;
-  background:
-    linear-gradient(180deg,rgba(231,243,240,.55) 0%,rgba(251,250,246,0) 60%),
-    repeating-linear-gradient(0deg,rgba(14,117,105,.045) 0 1px,transparent 1px 28px),
-    repeating-linear-gradient(90deg,rgba(14,117,105,.045) 0 1px,transparent 1px 28px),
-    var(--paper);
-}
-.hero-inner{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:56px;align-items:center;padding:72px 0 88px}
-@media(max-width:960px){.hero-inner{grid-template-columns:1fr;padding:48px 0 64px}}
-.eyebrow{
-  font-family:var(--mono);font-size:12.5px;font-weight:500;letter-spacing:.14em;
-  text-transform:uppercase;color:var(--teal);margin-bottom:18px;display:flex;align-items:center;gap:10px;
-}
-.eyebrow::before{content:"";width:26px;height:1.5px;background:var(--teal)}
-h1{
-  font-family:var(--serif);font-weight:600;font-size:clamp(34px,4.6vw,54px);
-  line-height:1.1;letter-spacing:-.01em;margin-bottom:22px;
-}
-h1 em{font-style:italic;color:var(--teal-deep)}
-.hero-sub{font-size:18px;color:var(--ink-soft);max-width:46ch;margin-bottom:30px}
-.hero-sub code{font-family:var(--mono);font-size:.86em;background:var(--mint);border:1px solid var(--mint-deep);border-radius:5px;padding:1px 6px;color:var(--teal-deep);white-space:nowrap}
-.cta-row{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:30px}
-.btn{
-  display:inline-flex;align-items:center;gap:9px;padding:13px 24px;border-radius:10px;
-  font-weight:600;font-size:15.5px;transition:transform .15s,box-shadow .15s,background .2s;
-}
-.btn:hover{text-decoration:none;transform:translateY(-1px)}
-.btn-primary{background:var(--teal);color:#fff;box-shadow:0 6px 18px rgba(14,117,105,.28)}
-.btn-primary:hover{background:var(--teal-deep);box-shadow:0 8px 22px rgba(14,117,105,.34)}
-.btn-ghost{background:var(--card);color:var(--ink);border:1.5px solid var(--line)}
-.btn-ghost:hover{border-color:var(--teal);color:var(--teal-deep)}
-.terminal{
-  font-family:var(--mono);font-size:13.5px;background:var(--code-bg);color:var(--code-ink);
-  border-radius:12px;padding:16px 18px;max-width:480px;box-shadow:var(--shadow-soft);
-  position:relative;line-height:1.85;
-}
-.terminal .dots{display:flex;gap:6px;margin-bottom:10px}
-.terminal .dots i{width:10px;height:10px;border-radius:50%;background:#2c4a45}
-.terminal .p{color:#5f8f87;user-select:none}
-.terminal .c{color:#eee9d9}
-.terminal .ok{color:#67c9a4}
-.copy-btn{
-  position:absolute;top:12px;right:12px;font-family:var(--sans);font-size:11.5px;font-weight:600;
-  background:rgba(255,255,255,.08);color:#9dc3bc;border:1px solid rgba(255,255,255,.14);
-  border-radius:6px;padding:4px 10px;cursor:pointer;transition:background .2s;
-}
-.copy-btn:hover{background:rgba(255,255,255,.16)}
-
-/* hero art: layered screenshots */
-.hero-art{position:relative;min-height:380px}
-@media(max-width:960px){.hero-art{min-height:0}}
-.shot{
-  border-radius:12px;overflow:hidden;background:var(--card);
-  border:1px solid var(--line);box-shadow:var(--shadow-deep);
-}
-.shot .bar{display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;background:#f1f5f3;border-bottom:1px solid var(--line)}
-.shot .bar i{width:9px;height:9px;border-radius:50%;background:var(--mint-deep)}
-.shot .bar span{font-family:var(--mono);font-size:11px;color:#87a09a;margin-left:8px;letter-spacing:.02em}
-.hero-shot-main{transform:rotate(.6deg)}
-.hero-shot-float{
-  position:absolute;left:-42px;bottom:-38px;width:56%;transform:rotate(-1.6deg);
-  border-radius:10px;overflow:hidden;border:1px solid var(--line);box-shadow:var(--shadow-deep);
-}
-@media(max-width:960px){.hero-shot-float{display:none}}
-
-/* ---------- EKG divider ---------- */
-.ekg{display:block;width:100%;height:46px;color:var(--teal)}
-.ekg polyline{
-  fill:none;stroke:currentColor;stroke-width:1.6;opacity:.55;
-  stroke-dasharray:1400;stroke-dashoffset:1400;
-}
-.in-view .ekg polyline{animation:draw 2.4s ease-out forwards}
-@keyframes draw{to{stroke-dashoffset:0}}
-
-/* ---------- sections ---------- */
-section{padding:88px 0}
-@media(max-width:800px){section{padding:60px 0}}
-.sec-head{max-width:720px;margin-bottom:52px}
-h2{font-family:var(--serif);font-weight:600;font-size:clamp(27px,3.4vw,38px);line-height:1.16;letter-spacing:-.005em;margin-bottom:16px}
-.sec-head p{color:var(--ink-soft);font-size:17px}
-
-/* reveal on scroll */
-.reveal{opacity:0;transform:translateY(22px);transition:opacity .7s ease,transform .7s ease}
-.reveal.in-view{opacity:1;transform:none}
-@media(prefers-reduced-motion:reduce){
-  .reveal{opacity:1;transform:none;transition:none}
-  .ekg polyline{stroke-dashoffset:0;animation:none}
-  html{scroll-behavior:auto}
-}
-
-/* ---------- audience ---------- */
-.aud-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
-@media(max-width:860px){.aud-grid{grid-template-columns:1fr}}
-.aud{
-  background:var(--card);border:1px solid var(--line);border-radius:14px;padding:30px 28px;
-  box-shadow:var(--shadow-soft);position:relative;overflow:hidden;transition:transform .2s,box-shadow .2s;
-}
-.aud:hover{transform:translateY(-3px);box-shadow:var(--shadow-deep)}
-.aud::after{content:"";position:absolute;inset:auto 0 0 0;height:3px;background:linear-gradient(90deg,var(--teal),var(--teal-bright))}
-.aud .ico{
-  width:44px;height:44px;border-radius:11px;background:var(--mint);display:grid;place-items:center;
-  margin-bottom:18px;color:var(--teal-deep);
-}
-.aud h3{font-family:var(--serif);font-size:21px;font-weight:600;margin-bottom:10px}
-.aud p{color:var(--ink-soft);font-size:15px}
-.aud ul{margin:12px 0 0 0;padding:0;list-style:none}
-.aud li{color:var(--ink-soft);font-size:14.5px;padding-left:20px;position:relative;margin-bottom:6px}
-.aud li::before{content:"→";position:absolute;left:0;color:var(--teal);font-weight:600}
-
-/* ---------- demos ---------- */
-.demo-band{background:linear-gradient(180deg,var(--mint) 0%,rgba(231,243,240,.25) 100%);border-top:1px solid var(--mint-deep);border-bottom:1px solid var(--mint-deep)}
-.demo-row{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:48px;align-items:center;margin-bottom:84px}
-.demo-row:last-child{margin-bottom:0}
-.demo-row.flip{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
-.demo-row.flip .demo-media{order:2}
-@media(max-width:920px){
-  .demo-row,.demo-row.flip{grid-template-columns:1fr}
-  .demo-row.flip .demo-media{order:0}
-}
-.demo-media .shot{box-shadow:var(--shadow-deep)}
-.demo-copy .step{font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--teal);text-transform:uppercase;margin-bottom:12px;font-weight:500}
-.demo-copy h3{font-family:var(--serif);font-size:26px;font-weight:600;margin-bottom:13px;line-height:1.2}
-.demo-copy p{color:var(--ink-soft);font-size:15.5px;margin-bottom:12px}
-.demo-copy .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
-.tag{
-  font-family:var(--mono);font-size:11.5px;font-weight:500;color:var(--teal-deep);
-  background:#fff;border:1px solid var(--mint-deep);border-radius:99px;padding:4px 12px;
-}
-.jsonbox{
-  font-family:var(--mono);font-size:12px;line-height:1.7;background:var(--code-bg);color:var(--code-ink);
-  border-radius:12px;padding:18px 20px;overflow-x:auto;box-shadow:var(--shadow-soft);margin-top:18px;position:relative;
-}
-.jsonbox .k{color:#8fd4c5}.jsonbox .s{color:#eed9a6}.jsonbox .n{color:#d0a6ee}
-.jsonbox .cap{font-family:var(--sans);font-size:11.5px;color:#78a49c;margin-bottom:10px;letter-spacing:.04em;text-transform:uppercase;font-weight:600}
-
-/* ---------- cds playground ---------- */
-.play{
-  background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow-deep);
-}
-.play-tabs{display:flex;gap:0;border-bottom:1px solid var(--line);background:#f4f8f6;overflow-x:auto}
-.play-tab{
-  font-family:var(--mono);font-size:12.5px;font-weight:500;color:var(--ink-soft);
-  background:none;border:none;border-bottom:2.5px solid transparent;padding:14px 20px;cursor:pointer;white-space:nowrap;
-}
-.play-tab:hover{color:var(--teal-deep)}
-.play-tab.active{color:var(--teal-deep);border-bottom-color:var(--teal);background:var(--card)}
-.play-body{display:grid;grid-template-columns:1fr 1fr;min-height:400px}
-@media(max-width:880px){.play-body{grid-template-columns:1fr}}
-.play-editor{border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--code-bg)}
-@media(max-width:880px){.play-editor{border-right:none;border-bottom:1px solid var(--line)}}
-.play-editor label{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#78a49c;padding:14px 18px 0;font-weight:600}
-.play-editor textarea{
-  flex:1;font-family:var(--mono);font-size:12.5px;line-height:1.65;color:var(--code-ink);
-  background:transparent;border:none;resize:vertical;min-height:360px;padding:12px 18px 18px;outline:none;
-}
-.play-render{padding:26px;background:repeating-linear-gradient(0deg,rgba(14,117,105,.035) 0 1px,transparent 1px 24px),#fbfdfc;display:flex;flex-direction:column;gap:14px}
-.play-render .rlabel{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:#87a09a;font-weight:600}
-.play-err{font-family:var(--mono);font-size:12.5px;color:var(--red);background:#fdf1f0;border:1px solid #f2d4d2;border-radius:8px;padding:10px 14px;display:none}
-.cds-card{
-  background:#fff;border:1px solid var(--line);border-left:4px solid var(--teal);
-  border-radius:10px;padding:18px 20px;box-shadow:var(--shadow-soft);
-}
-.cds-card.warning{border-left-color:#d97706}
-.cds-card.critical{border-left-color:var(--red)}
-.cds-card h4{display:flex;align-items:center;gap:9px;font-size:15.5px;font-weight:700;margin-bottom:7px}
-.cds-card h4 .ind{width:9px;height:9px;border-radius:50%;background:var(--teal);flex:none}
-.cds-card.warning h4 .ind{background:#d97706}
-.cds-card.critical h4 .ind{background:var(--red)}
-.cds-card .detail{font-size:13.5px;color:var(--ink-soft);margin-bottom:12px}
-.cds-card .src{font-family:var(--mono);font-size:11px;color:#87a09a;margin-bottom:12px}
-.cds-card .sugg{display:flex;flex-wrap:wrap;gap:8px}
-.cds-card .sugg button,.cds-card .sugg a{
-  font-family:var(--sans);font-size:12.5px;font-weight:600;border-radius:7px;padding:7px 13px;cursor:pointer;
-  border:1px solid var(--mint-deep);background:var(--mint);color:var(--teal-deep);transition:background .15s;
-}
-.cds-card .sugg button:hover{background:var(--mint-deep)}
-.play-toast{
-  font-family:var(--mono);font-size:12px;color:var(--teal-deep);background:var(--mint);
-  border:1px solid var(--mint-deep);border-radius:8px;padding:9px 14px;opacity:0;transition:opacity .3s;
-}
-.play-toast.show{opacity:1}
-.play-note{font-size:13px;color:var(--ink-soft);margin-top:16px}
-.play-note code{font-family:var(--mono);font-size:.9em;background:var(--mint);border-radius:4px;padding:1px 5px}
-
-/* ---------- explorer checklist ---------- */
-.checklist{list-style:none;margin:14px 0 0;padding:0}
-.checklist li{
-  position:relative;padding:7px 0 7px 30px;color:var(--ink-soft);font-size:15px;
-  border-bottom:1px dashed var(--line);
-}
-.checklist li:last-child{border-bottom:none}
-.checklist li::before{
-  content:"✓";position:absolute;left:2px;top:7px;width:19px;height:19px;border-radius:6px;
-  background:var(--mint);color:var(--teal-deep);font-size:12px;font-weight:700;
-  display:grid;place-items:center;
-}
-.checklist code{font-family:var(--mono);font-size:.86em;background:var(--mint);border:1px solid var(--mint-deep);border-radius:5px;padding:0 5px;color:var(--teal-deep)}
-
-/* ---------- feature tour ---------- */
-.tour-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
-@media(max-width:960px){.tour-grid{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:620px){.tour-grid{grid-template-columns:1fr}}
-.tour{
-  background:var(--card);border:1px solid var(--line);border-radius:13px;overflow:hidden;
-  box-shadow:var(--shadow-soft);transition:transform .2s,box-shadow .2s;
-}
-.tour:hover{transform:translateY(-3px);box-shadow:var(--shadow-deep)}
-.tour img{aspect-ratio:16/9.2;object-fit:cover;object-position:top;border-bottom:1px solid var(--line)}
-.tour .pad{padding:18px 20px 20px}
-.tour h3{font-family:var(--serif);font-size:17.5px;font-weight:600;margin-bottom:7px}
-.tour p{font-size:13.5px;color:var(--ink-soft);margin-bottom:12px}
-.tour .tags{display:flex;flex-wrap:wrap;gap:6px}
-
-/* ---------- architecture ---------- */
-.arch-band{background:var(--ink);color:#e8f1ee}
-.arch-band h2{color:#fff}
-.arch-band .sec-head p{color:#9dc3bc}
-.arch-svg{width:100%;height:auto;display:block}
-.arch-foot{font-family:var(--mono);font-size:12.5px;color:#78a49c;text-align:center;margin-top:26px}
-.arch-foot a{color:#8fd4c5}
-
-/* ---------- extend ---------- */
-.path{
-  display:grid;grid-template-columns:110px 1fr;gap:28px;padding:34px 0;border-top:1px solid var(--line);
-}
-.path:last-of-type{border-bottom:1px solid var(--line)}
-@media(max-width:640px){.path{grid-template-columns:1fr;gap:10px;padding:26px 0}}
-.path .num{
-  font-family:var(--serif);font-size:46px;font-weight:500;color:var(--mint-deep);line-height:1;
-  font-variant-numeric:tabular-nums;
-}
-.path:hover .num{color:var(--teal-bright)}
-.path h3{font-family:var(--serif);font-size:22px;font-weight:600;margin-bottom:8px}
-.path h3 .lvl{
-  font-family:var(--mono);font-size:11px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;
-  color:var(--teal);background:var(--mint);border-radius:99px;padding:4px 12px;vertical-align:3px;margin-left:12px;
-}
-.path p{color:var(--ink-soft);font-size:15.5px;max-width:70ch}
-.path code{font-family:var(--mono);font-size:.87em;background:var(--mint);border:1px solid var(--mint-deep);border-radius:5px;padding:1px 6px;color:var(--teal-deep)}
-
-/* ---------- get started ---------- */
-.start-band{background:linear-gradient(180deg,var(--mint) 0%,rgba(231,243,240,.2) 100%);border-top:1px solid var(--mint-deep)}
-.start-grid{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:48px;align-items:start}
-@media(max-width:920px){.start-grid{grid-template-columns:1fr}}
-.start-terminal{font-size:14px;max-width:none}
-.start-facts{display:grid;gap:18px}
-.fact{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;box-shadow:var(--shadow-soft)}
-.fact h4{font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--teal);margin-bottom:12px;font-weight:600}
-.fact table{width:100%;border-collapse:collapse;font-size:14px}
-.fact td{padding:6px 0;border-bottom:1px dashed var(--line);color:var(--ink-soft)}
-.fact tr:last-child td{border-bottom:none}
-.fact td:first-child{font-weight:600;color:var(--ink);padding-right:16px;white-space:nowrap}
-.fact code{font-family:var(--mono);font-size:.9em;color:var(--teal-deep)}
-.users{display:flex;flex-wrap:wrap;gap:8px}
-.user-chip{
-  font-family:var(--mono);font-size:12.5px;background:var(--mint);border:1px solid var(--mint-deep);
-  border-radius:8px;padding:6px 12px;color:var(--teal-deep);
-}
-.user-chip b{color:var(--ink)}
-
-/* ---------- footer ---------- */
-footer{background:var(--ink);color:#9dc3bc;padding:52px 0 44px;font-size:14px}
-.foot-grid{display:flex;justify-content:space-between;gap:32px;flex-wrap:wrap;align-items:flex-start}
-.foot-brand{font-family:var(--serif);font-size:20px;font-weight:600;color:#fff;margin-bottom:10px}
-footer a{color:#8fd4c5}
-.foot-warn{
-  font-family:var(--mono);font-size:12px;color:#e3b578;border:1px dashed rgba(227,181,120,.4);
-  border-radius:9px;padding:10px 16px;margin-top:26px;display:inline-block;
-}
-.foot-cred{margin-top:30px;padding-top:22px;border-top:1px solid rgba(157,195,188,.18);font-size:13px}
+:root{--ground:#F4EFE4;--wave:#EAE3D3;--paper:#FFFDF8;--line:#E6DECB;--ink:#1B2A3F;--muted:#4A5F80;--soft:#5C6470;--blue:#1A66C2;--blue-deep:#0F2A4D;--blue-mid:#163A69;--sky:#BFE0FA;--sky-line:#A4CEF0;--gold:#F2B632;--night:#121129;--night-wave:#17162F;--night-line:#2B2A55;--night-ink:#FAFAF9;--night-muted:#A9A3C0;--teal:#7DE3CF;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--sans:"Inter",-apple-system,"Segoe UI",sans-serif;--display:"Bricolage Grotesque","Inter",sans-serif;--shadow:0 1px 2px rgba(90,65,20,.08),0 8px 22px rgba(90,65,20,.09)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--ground);color:var(--ink);font-family:var(--sans);font-size:17px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+h1,h2,h3{margin:0;line-height:1.15;letter-spacing:-.01em}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(40px,6vw,68px);letter-spacing:-.02em}
+h2{font-family:var(--display);font-weight:700;font-size:clamp(28px,3.6vw,38px);letter-spacing:-.015em}
+h3{font-size:19px;font-weight:600}
+p{margin:0}
+.eyebrow{font-size:12.5px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.lead{font-size:20px;color:var(--ink)}
+.muted{color:var(--soft)}
+.mono{font-family:var(--mono)}
+/* app bar: always dark, like the app */
+.bar{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#0F2A4D 0%,#163A69 100%);color:#fff;border-bottom:1px solid rgba(255,255,255,.08)}
+.bar .wrap{display:flex;align-items:center;gap:28px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:600;font-size:17px}
+.brand img{height:30px;width:auto}
+.bar nav{display:flex;gap:22px;margin-left:auto;font-size:14.5px}
+.bar nav a{color:rgba(255,255,255,.82)}.bar nav a:hover{color:#fff;text-decoration:none}
+.bar .gh{border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 14px;color:#fff}
+/* ground with waves */
+.day{background:#F4EFE4 url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 1920 1400\' preserveAspectRatio=\'none\'><rect width=\'1920\' height=\'1400\' fill=\'%23F4EFE4\'/><path d=\'M0 520 C 420 420, 720 680, 1120 580 S 1720 480, 1920 560 L1920 760 C 1600 690, 1300 830, 980 750 S 320 690, 0 770 Z\' fill=\'%23EAE3D3\'/><path d=\'M0 1180 C 480 1110, 900 1290, 1400 1190 S 1800 1150, 1920 1210 L1920 1320 C 1500 1370, 800 1290, 0 1340 Z\' fill=\'%23ECE6D6\'/></svg>") repeat-y center top/100% 1400px}
+.ground{position:relative;overflow:hidden}
+.ground>svg.waves{position:absolute;inset:0;width:100%;height:100%;z-index:0}
+.ground>.wrap{position:relative;z-index:1}
+section{padding:72px 0}
+section.wrap{padding:76px 24px}
+/* hero */
+.hero{margin-top:36px;border:1px solid var(--sky-line);background:var(--sky);border-radius:20px;overflow:hidden;position:relative;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:400px}
+.hero .text{position:relative;z-index:1;padding:48px 44px;display:flex;flex-direction:column;gap:18px;justify-content:center}
+.hero .scene{position:relative;min-height:260px}
+.hero .scene svg{position:absolute;inset:0;width:100%;height:100%}
+.hero .text .eyebrow{color:#2A4E7A}
+.hero .lead{font-size:19px;max-width:520px;color:#1B2A3F}
+.btns{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:12px;padding:11px 18px;font-weight:600;font-size:15px;border:1px solid transparent}
+.btn.primary{background:var(--blue);color:#fff}.btn.primary:hover{background:#15529B;text-decoration:none}
+.btn.ghost{background:rgba(255,255,255,.55);border-color:#8FBCE6;color:#1B2A3F}.btn.ghost:hover{background:#fff;text-decoration:none}
+/* cards */
+.grid{display:grid;gap:20px}
+.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:24px 26px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px}
+.card.lead-card{box-shadow:6px 6px 0 var(--gold)}
+.card .body{color:var(--soft);font-size:15.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:8px}
+.chip{font-family:var(--mono);font-size:12px;color:var(--blue);background:#E4EDFB;border-radius:999px;padding:3px 10px}
+.head{display:flex;flex-direction:column;gap:12px;max-width:760px;margin-bottom:34px}
+.ic{width:44px;height:44px;border-radius:50%;background:#E4EDFB;display:flex;align-items:center;justify-content:center;color:var(--blue);flex:none}
+.ic.gold{background:#FDEBB8;color:#9A6808}
+.ic svg{width:22px;height:22px}
+/* stat tiles */
+.stat{background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:var(--shadow)}
+.stat .label{font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.stat .num{font-family:var(--mono);font-size:30px;font-weight:600;margin-top:4px}
+.stat .sub{font-size:14px;color:var(--soft);margin-top:2px}
+/* screenshots */
+figure{margin:0;background:var(--paper);border:1px solid var(--line);border-radius:18px;padding:12px;box-shadow:var(--shadow)}
+figure img{display:block;width:100%;height:auto;border-radius:10px;border:1px solid var(--line)}
+figcaption{padding:12px 6px 4px;font-size:14.5px;color:var(--soft)}
+figcaption b{color:var(--ink);font-weight:600}
+/* terminal */
+.term{background:var(--blue-deep);color:#DCE8F7;border-radius:16px;padding:20px 22px;font-family:var(--mono);font-size:14px;line-height:1.7;box-shadow:var(--shadow);position:relative}
+.term .cmt{color:#8FB4DE}.term .ok{color:var(--teal)}
+.copy{position:absolute;top:12px;right:12px;font:600 12px var(--sans);color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:4px 11px;cursor:pointer}
+/* architecture flow */
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:stretch}
+.node{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow)}
+.node .t{font-weight:600;font-size:17px}.node .d{font-size:14.5px;color:var(--soft);margin-top:4px}
+.node.sky{background:#E4EDFB;border-color:#A4CEF0}
+.node.navy{background:var(--blue-mid);border-color:var(--blue-mid);color:#fff}.node.navy .d{color:#BFD8F5}
+.seam{font-family:var(--mono);font-size:13px;color:var(--blue);margin-top:10px}
+table{border-collapse:collapse;width:100%;font-size:15.5px;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}
+th,td{text-align:left;padding:12px 16px;border-top:1px solid var(--line);vertical-align:top}
+th{background:#F1EBDD;border-top:none;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+td .mono{font-size:13.5px;color:var(--blue)}
+/* numbered ways in */
+.way{display:flex;gap:18px}
+.way .n{font-family:var(--mono);font-weight:600;color:var(--blue);font-size:15px;padding-top:2px;flex:none;width:28px}
+/* night band */
+.night{background:var(--night);color:var(--night-ink)}
+.night .eyebrow{color:var(--night-muted)}
+.night .hero{background:#0B0A1E;border-color:var(--night-line)}
+.night .hero .text .eyebrow{color:var(--teal)}.night .hero .lead{color:#E6E3F2}
+.night .btn.primary{background:var(--teal);color:#0B0A1E}.night .btn.primary:hover{background:#5ED6BF}
+.night .btn.ghost{background:transparent;border-color:#5D5A8C;color:#EDEAF5}.night .btn.ghost:hover{background:#1D1C3D}
+.night a{color:var(--teal)}
+footer{background:var(--night);color:var(--night-muted);font-size:14px;border-top:1px solid var(--night-line);padding:28px 0}
+footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center}
+.warn{font-family:var(--mono);font-size:12.5px;color:#F2B632}
+.reveal{opacity:0;transform:translateY(12px);transition:opacity .5s ease,transform .5s ease}
+.reveal.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
+@media (max-width:960px){.g3,.g4,.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{grid-template-columns:1fr}.hero .scene{min-height:220px}}
+@media (max-width:640px){.g2,.g3,.g4,.flow{grid-template-columns:1fr}.bar nav{display:none}section{padding:52px 0}}
 </style>
 </head>
 <body>
+<div class="bar"><div class="wrap">
+<a class="brand" href="#top"><img src="assets/wintehr-logo-icon.png" alt="">WintEHR</a>
+<nav><a href="#uses">Uses</a><a href="#inside">What’s inside</a><a href="#screens">Screens</a><a href="#architecture">Architecture</a><a href="#extend">Extend</a><a href="#built">Built on it</a><a href="#start">Get started</a><a class="gh" href="https://github.com/ultraub/WintEHR">GitHub</a></nav>
+</div></div>
 
-<nav class="nav">
-  <div class="wrap nav-inner">
-    <a class="brand" href="#top" aria-label="WintEHR home">
-      <img src="assets/wintehr-logo-icon.png" alt="" height="34" style="width:auto" aria-hidden="true">
-      WintEHR
-    </a>
-    <div class="nav-links">
-      <a href="#demos">Demos</a>
-      <a href="#tour">Features</a>
-      <a href="#architecture">Architecture</a>
-      <a href="#extend">Extend</a>
-      <a href="#start">Get started</a>
-      <a class="nav-gh" href="https://github.com/ultraub/WintEHR" target="_blank" rel="noopener">
-        <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
-        GitHub
-      </a>
-    </div>
-  </div>
-</nav>
+<div class="day" id="top">
+<div class="wrap">
+<div class="hero">
+<div class="text">
+<p class="eyebrow">Open source · FHIR R4 · synthetic data only</p>
+<h1>An open EHR to learn on and build against</h1>
+<p class="lead">WintEHR is a complete electronic health record built on the standards production EHRs use: FHIR R4, CDS Hooks, SMART on FHIR, DICOM and OMOP. Every patient is synthetic, so the whole system can be run, inspected, broken and extended.</p>
+<div class="btns"><a class="btn primary" href="#start">Run it in one command</a><a class="btn ghost" href="https://github.com/ultraub/WintEHR">View the source</a></div>
+</div>
+<div class="scene"><svg viewBox="0 0 620 270" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><defs><linearGradient id="dfade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#BFE0FA"/><stop offset="0.45" stop-color="#BFE0FA" stop-opacity="0"/></linearGradient></defs><rect x="0" y="0" width="620" height="270" fill="#BFE0FA"/><circle cx="462" cy="66" r="105.0" fill="#C9E3F6"/><circle cx="462" cy="66" r="86.1" fill="#D8E9F1"/><circle cx="462" cy="66" r="68.0" fill="#E9EFE3"/><circle cx="462" cy="66" r="50.4" fill="#F7F0D2"/><circle cx="462" cy="66" r="34.4" fill="#FFEBAE"/><line x1="499.0" y1="66.0" x2="512.0" y2="66.0" stroke="#FFE48A" stroke-width="4" stroke-linecap="round"/><line x1="488.2" y1="92.2" x2="497.4" y2="101.4" stroke="#FFE48A" stroke-width="4" stroke-linecap="round"/><line x1="462.0" y1="103.0" x2="462.0" y2="116.0" stroke="#FFE48A" stroke-width="4" stroke-linecap="round"/><line x1="435.8" y1="92.2" x2="426.6" y2="101.4" stroke="#FFE48A" stroke-width="4" stroke-linecap="round"/><line x1="425.0" y1="66.0" x2="412.0" y2="66.0" stroke="#FFE48A" stroke-width="4" stroke-linecap="round"/><line x1="435.8" y1="39.8" x2="426.6" y2="30.6" stroke="#FFE48A" stroke-width="4" stroke-linecap="round"/><line x1="462.0" y1="29.0" x2="462.0" y2="16.0" stroke="#FFE48A" stroke-width="4" stroke-linecap="round"/><line x1="488.2" y1="39.8" x2="497.4" y2="30.6" stroke="#FFE48A" stroke-width="4" stroke-linecap="round"/><circle cx="462" cy="66" r="28" fill="#FFD44D"/><path d="M0 14 a10 10 0 0 1 12 -9 a14 14 0 0 1 26 -2 a11 11 0 0 1 20 5 a8 8 0 0 1 4 15 H4 a7 7 0 0 1 -4 -9 Z" fill="#FFFFFF" transform="translate(250 54) scale(1.5)"/><path d="M0 14 a10 10 0 0 1 12 -9 a14 14 0 0 1 26 -2 a11 11 0 0 1 20 5 a8 8 0 0 1 4 15 H4 a7 7 0 0 1 -4 -9 Z" fill="#FFFFFF" transform="translate(360 104) scale(1.05)" opacity="0.9"/><path d="M0 14 a10 10 0 0 1 12 -9 a14 14 0 0 1 26 -2 a11 11 0 0 1 20 5 a8 8 0 0 1 4 15 H4 a7 7 0 0 1 -4 -9 Z" fill="#FFFFFF" transform="translate(520 30) scale(0.8)" opacity="0.85"/><path d="M150 270 L236 186 L262 208 L330 138 L384 200 L420 174 L470 222 L540 150 L620 214 L620 270 Z" fill="#8798CC"/><path d="M330 138 L306 163 L318 158 L326 170 L334 157 L344 168 L352 160 Z" fill="#FFFFFF"/><path d="M540 150 L518 174 L530 168 L538 180 L546 166 L556 174 L562 168 Z" fill="#FFFFFF"/><path d="M236 186 L221 201 L231 198 L238 206 L245 198 L251 201 Z" fill="#FFFFFF"/><path d="M420 174 L409 185 L418 183 L423 190 L430 184 Z" fill="#FFFFFF"/><path d="M70 270 C 170 214, 250 250, 340 222 S 500 196, 620 232 L620 270 Z" fill="#6E9F86"/><path d="M313.3 232 L318 216 L322.7 232 Z" fill="#3F7560"/><path d="M329.9 227 L336 207 L342.1 227 Z" fill="#3F7560"/><path d="M347.7 224 L352 209 L356.3 224 Z" fill="#3F7560"/><path d="M392.2 216 L398 197 L403.8 216 Z" fill="#3F7560"/><path d="M409.7 213 L414 198 L418.3 213 Z" fill="#3F7560"/><path d="M445.5 210 L452 189 L458.5 210 Z" fill="#3F7560"/><path d="M463.3 209 L468 193 L472.7 209 Z" fill="#3F7560"/><path d="M506.6 212 L512 194 L517.4 212 Z" fill="#3F7560"/><path d="M541.9 219 L548 199 L554.1 219 Z" fill="#3F7560"/><path d="M561.7 223 L566 208 L570.3 223 Z" fill="#3F7560"/><path d="M586.6 230 L592 212 L597.4 230 Z" fill="#3F7560"/><path d="M20 270 C 150 240, 250 268, 360 248 S 520 232, 620 256 L620 270 Z" fill="#E3B75C"/><rect x="0" y="0" width="620" height="270" fill="url(#dfade)"/></svg></div>
+</div>
+<div class="grid g4" style="margin-top:22px">
+<div class="stat"><p class="label">Licence</p><p class="num">Apache 2.0</p><p class="sub">open source, github.com/ultraub/WintEHR</p></div>
+<div class="stat"><p class="label">Clinical data</p><p class="num">FHIR R4</p><p class="sub">every record, in a HAPI FHIR server</p></div>
+<div class="stat"><p class="label">Apps and decision support</p><p class="num" style="font-size:22px;padding-top:6px">SMART · CDS Hooks</p><p class="sub">the same contracts as certified EHRs</p></div>
+<div class="stat"><p class="label">Patient data</p><p class="num">Synthetic</p><p class="sub">Synthea only, never real PHI</p></div>
+</div>
+</div>
 
-<header class="hero" id="top">
-  <div class="wrap hero-inner">
-    <div>
-      <div class="eyebrow">Open-source teaching EHR · FHIR-native</div>
-      <h1>Teach healthcare IT on a <em>real, working</em> EHR.</h1>
-      <p class="hero-sub">
-        Most healthcare IT education means reading specs. WintEHR is the other way around:
-        place an order and watch the <code>MedicationRequest</code> land in a real HAPI FHIR server,
-        fire a CDS Hook and see the card interrupt the workflow — then open the code and see exactly how.
-      </p>
-      <div class="cta-row">
-        <a class="btn btn-primary" href="#start">Deploy it in minutes</a>
-        <a class="btn btn-ghost" href="#demos">Watch it work ↓</a>
-      </div>
-      <div class="terminal" id="hero-term">
-        <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-        <button class="copy-btn" data-copy="git clone https://github.com/ultraub/WintEHR.git && cd WintEHR && ./deploy.sh">copy</button>
-        <div><span class="p">$</span> <span class="c">git clone https://github.com/ultraub/WintEHR.git</span></div>
-        <div><span class="p">$</span> <span class="c">cd WintEHR && ./deploy.sh</span></div>
-        <div><span class="ok">✓</span> hapi-fhir &nbsp;<span class="ok">✓</span> backend &nbsp;<span class="ok">✓</span> frontend &nbsp;<span class="ok">✓</span> 20 synthetic patients</div>
-      </div>
-    </div>
-    <div class="hero-art">
-      <figure class="shot hero-shot-main">
-        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>localhost:3000 — clinical workspace</span></div>
-        <img src="assets/workspace-summary.jpg" alt="WintEHR clinical workspace showing a synthetic patient's summary: problems, medications, vitals, and allergies" fetchpriority="high">
-      </figure>
-      <figure class="shot hero-shot-float">
-        <img src="assets/cds-cards.jpg" alt="A Clinical Decision Support card interrupting the workflow with a polypharmacy warning and actionable suggestions">
-      </figure>
-    </div>
-  </div>
-</header>
-
-<!-- ================= audience ================= -->
-<section id="audience">
-  <div class="wrap">
-    <svg class="ekg" viewBox="0 0 1200 46" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,30 240,30 260,30 272,12 284,42 294,22 306,30 560,30 580,30 592,10 604,44 614,20 626,30 900,30 920,30 932,14 944,40 954,24 966,30 1200,30"/></svg>
-    <div class="sec-head reveal" style="margin-top:36px">
-      <h2>Built for the classroom. Respected by engineers.</h2>
-      <p>Every workflow is real, every resource is standards-conformant, and every patient is synthetic — so students can break things freely and learn how health systems actually move data.</p>
-    </div>
-    <div class="aud-grid">
-      <div class="aud reveal">
-        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5v6"/><path d="M6 12.5V16c0 1.7 2.7 3 6 3s6-1.3 6-3v-3.5"/></svg></div>
-        <h3>Educators</h3>
-        <p>Run a live EHR for your course without a vendor contract or a compliance office.</p>
-        <ul>
-          <li>Classroom demos with real FHIR queries</li>
-          <li>Labs: modify CDS rules, chart vitals, trace orders</li>
-          <li>Capstone foundation — data regenerates on deploy</li>
-        </ul>
-      </div>
-      <div class="aud reveal" style="transition-delay:.08s">
-        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
-        <h3>Students</h3>
-        <p>See what the spec means. Chart a vital, then pull it back as a LOINC-coded <em>Observation</em>.</p>
-        <ul>
-          <li>Order → dispense → administer, end to end</li>
-          <li>FHIR Explorer: query the live server visually</li>
-          <li>A CQL primer written for first-timers</li>
-        </ul>
-      </div>
-      <div class="aud reveal" style="transition-delay:.16s">
-        <div class="ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></div>
-        <h3>Developers</h3>
-        <p>A realistic integration target: HAPI FHIR, CDS Hooks 2.0, SMART launch, a DICOM VNA.</p>
-        <ul>
-          <li>Test your SMART app against real OAuth2/PKCE</li>
-          <li>Register an external CDS service by URL</li>
-          <li>Build whole clinical modules against a documented SDK</li>
-        </ul>
-      </div>
-    </div>
-  </div>
+<section id="uses" class="wrap">
+<div class="head"><p class="eyebrow">Two intended uses</p><h2>Education and development, on one system</h2><p class="lead muted">Most healthcare IT is learned from specifications, because real EHRs are closed and public sandboxes are not clinical systems. WintEHR is a working EHR you are allowed to open.</p></div>
+<div class="grid g3">
+<div class="card lead-card"><div class="ic gold"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg></div><h3>For students and educators</h3><p class="body">Place an order and watch the MedicationRequest land in the FHIR server. Write a CQL rule and see its card interrupt a chart. Run FHIR queries against realistic volumes. Guides cover first queries, a student CQL primer and DICOMweb.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0"/><circle cx="17" cy="9" r="3"/><path d="M15 15a5 5 0 0 1 7 5"/></svg></div><h3>For clinicians and informaticians</h3><p class="body">Every screen writes standard FHIR resources that can be opened beside the chart: the FHIR Explorer, Query Studio and the live record show the data model behind the interface clinicians already know.</p></div>
+<div class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg></div><h3>For developers and researchers</h3><p class="body">A test environment with production interfaces. Register a CDS Hooks service by URL, launch a SMART app, run a model against FHIR R4, or query the OMOP mirror, on synthetic data that can be shared freely.</p></div>
+</div>
 </section>
 
-<!-- ================= demos ================= -->
-<section class="demo-band" id="demos">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <h2>Watch the data move.</h2>
-      <p>These are unedited captures from a running WintEHR instance with Synthea-generated patients. What the clinician does in the UI is what lands in the FHIR server.</p>
-    </div>
-
-    <div class="demo-row reveal">
-      <div class="demo-media">
-        <figure class="shot">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>orders — CPOE</span></div>
-          <img src="assets/demo-cpoe-order.gif" alt="Animated capture: composing an ibuprofen order in the Order Composer, CDS suggestions appearing, signing it, and the order appearing in the active orders list" loading="lazy">
-        </figure>
-      </div>
-      <div class="demo-copy">
-        <div class="step">Demo 01 · Order to FHIR</div>
-        <h3>Place an order. Get a resource.</h3>
-        <p>Search the RxNorm-coded catalog, compose the sig, and sign. CDS Hooks fire on <em>order-select</em> while you compose; safety gates check allergies before signing.</p>
-        <p>Seconds later this <strong>MedicationRequest</strong> is queryable in HAPI FHIR:</p>
-        <div class="jsonbox"><div class="cap">GET /fhir/R4/MedicationRequest — newest</div><pre style="margin:0">{
-  <span class="k">"resourceType"</span>: <span class="s">"MedicationRequest"</span>,
-  <span class="k">"status"</span>: <span class="s">"active"</span>, <span class="k">"intent"</span>: <span class="s">"order"</span>,
-  <span class="k">"medicationCodeableConcept"</span>: { <span class="k">"coding"</span>: [{
-    <span class="k">"system"</span>: <span class="s">"…umls/rxnorm"</span>, <span class="k">"code"</span>: <span class="s">"206905"</span>,
-    <span class="k">"display"</span>: <span class="s">"Ibuprofen 400 MG Oral Tablet"</span> }]},
-  <span class="k">"reasonCode"</span>: [{ <span class="k">"text"</span>: <span class="s">"Osteoarthritis knee pain"</span> }],
-  <span class="k">"dosageInstruction"</span>: [{ <span class="k">"text"</span>: <span class="s">"400 mg · PO · BID"</span> }]
-}</pre></div>
-        <div class="tags"><span class="tag">FHIR R4</span><span class="tag">RxNorm</span><span class="tag">CDS Hooks 2.0</span><span class="tag">CPOE</span></div>
-      </div>
-    </div>
-
-    <div class="demo-row flip reveal">
-      <div class="demo-media">
-        <figure class="shot">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>flowsheet — nursing vitals</span></div>
-          <img src="assets/demo-chart-vitals.gif" alt="Animated capture: charting heart rate, blood pressure, respiratory rate, temperature and SpO2 in the vitals flowsheet, and the values appearing in the grid" loading="lazy">
-        </figure>
-      </div>
-      <div class="demo-copy">
-        <div class="step">Demo 02 · Chart a vital</div>
-        <h3>Every cell is an Observation.</h3>
-        <p>The nursing flowsheet writes each charted value as a LOINC-coded FHIR <em>Observation</em>, timestamped now — no hidden tables, no shortcuts. Query it back through the API a second later.</p>
-        <p>The Flowsheet tab is also WintEHR's <strong>pilot pluggable module</strong>: the template to copy when you build your own clinical domain.</p>
-        <div class="tags"><span class="tag">Observation</span><span class="tag">LOINC</span><span class="tag">vital-signs panel</span><span class="tag">module SDK</span></div>
-      </div>
-    </div>
-
-    <!-- interactive CDS playground -->
-    <div class="reveal" id="cds-playground" style="margin-top:84px">
-      <div class="sec-head" style="margin-bottom:30px">
-        <div class="step" style="font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--teal);text-transform:uppercase;margin-bottom:12px;font-weight:500">Demo 03 · Interactive — runs in your browser</div>
-        <h2 style="font-size:clamp(24px,3vw,32px)">Anatomy of a CDS card.</h2>
-        <p>This is the actual wire format a CDS Hooks 2.0 service returns to WintEHR. Pick a scenario — or edit the JSON — and see how it renders inside the clinician's workflow.</p>
-      </div>
-      <div class="play">
-        <div class="play-tabs" role="tablist">
-          <button class="play-tab active" data-scn="poly" role="tab">patient-view · polypharmacy</button>
-          <button class="play-tab" data-scn="ddi" role="tab">order-sign · drug interaction</button>
-          <button class="play-tab" data-scn="screen" role="tab">patient-view · screening due</button>
-        </div>
-        <div class="play-body">
-          <div class="play-editor">
-            <label for="play-src">CDS service response (editable)</label>
-            <textarea id="play-src" spellcheck="false" aria-label="Editable CDS Hooks card JSON"></textarea>
-          </div>
-          <div class="play-render">
-            <div class="rlabel">Rendered in the EHR</div>
-            <div class="play-err" id="play-err"></div>
-            <div id="play-cards"></div>
-            <div class="play-toast" id="play-toast" aria-live="polite"></div>
-          </div>
-        </div>
-      </div>
-      <p class="play-note">In a live deployment, WintEHR invokes registered services on <code>patient-view</code>, <code>order-select</code> and <code>order-sign</code> hooks, prefetches the FHIR data each service asks for, and POSTs your accept/override decisions back as CDS Hooks <code>feedback</code>. You can point it at your own service by URL — no code changes.</p>
-    </div>
-  </div>
+<section id="inside" class="wrap">
+<div class="head"><p class="eyebrow">What’s inside</p><h2>A whole hospital’s worth of workflows, each on the standard it teaches</h2></div>
+<div class="grid g3"><div class="card"><h3>Chart review and summary</h3><p class="body">Problems, medications, allergies, vitals and notes, with their real codes on the card.</p><div class="chips"><span class="chip">Condition</span><span class="chip">AllergyIntolerance</span><span class="chip">Observation</span></div></div><div class="card"><h3>CPOE, pharmacy and MAR</h3><p class="body">Order, sign, verify, dispense, administer, with status gates at every step across physician, pharmacist and nurse roles.</p><div class="chips"><span class="chip">MedicationRequest</span><span class="chip">MedicationDispense</span><span class="chip">MedicationAdministration</span></div></div><div class="card"><h3>Clinical decision support</h3><p class="body">Cards that interrupt, suggest and act. Rules in CQL or the visual builder, served as CDS Hooks 2.0 services.</p><div class="chips"><span class="chip">CDS Hooks 2.0</span><span class="chip">CQL</span><span class="chip">PlanDefinition</span></div></div><div class="card"><h3>Results and flowsheets</h3><p class="body">Lab trending with reference ranges, results review, and a nursing vitals grid.</p><div class="chips"><span class="chip">LOINC</span><span class="chip">DiagnosticReport</span><span class="chip">vital-signs</span></div></div><div class="card"><h3>Medical imaging</h3><p class="body">A DICOM viewer over a real archive (dcm4chee), with studies linked from the record.</p><div class="chips"><span class="chip">DICOM</span><span class="chip">DICOMweb</span><span class="chip">ImagingStudy</span></div></div><div class="card"><h3>SMART on FHIR</h3><p class="body">OAuth2 and PKCE app launch; apps are registered from the admin console.</p><div class="chips"><span class="chip">SMART App Launch</span></div></div><div class="card"><h3>Scheduling and inpatient census</h3><p class="body">Appointments, and a unit census board with bed assignments.</p><div class="chips"><span class="chip">Appointment</span><span class="chip">Encounter</span><span class="chip">Location</span></div></div><div class="card"><h3>Population health</h3><p class="body">Quality measures, care gaps and analytics over the whole panel, from one shared snapshot.</p><div class="chips"><span class="chip">FHIR search</span><span class="chip">cohorts</span></div></div><div class="card"><h3>Live updates</h3><p class="body">Every open screen follows writes from other sessions, including writes made straight to HAPI.</p><div class="chips"><span class="chip">Subscription</span><span class="chip">WebSocket</span></div></div><div class="card"><h3>OMOP sync</h3><p class="body">An optional worker mirrors the FHIR record into an OMOP CDM database with the OHDSI vocabularies.</p><div class="chips"><span class="chip">OMOP CDM v5.4</span><span class="chip">Athena</span></div></div><div class="card"><h3>Terminology</h3><p class="body">RxNorm, LOINC, ICD-10-CM, CVX and HCPCS loaded from UMLS as CodeSystem and ValueSet resources, with a search index.</p><div class="chips"><span class="chip">UMLS</span><span class="chip">CodeSystem</span><span class="chip">ValueSet</span></div></div><div class="card"><h3>Command Center</h3><p class="body">The admin console: deployment status, settings, data-load jobs, tab and role policy, SMART apps, modules, logs and audit.</p><div class="chips"><span class="chip">operations</span></div></div></div>
 </section>
 
-<!-- ================= fhir explorer ================= -->
-<section id="explorer">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <div class="step" style="font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:var(--teal);text-transform:uppercase;margin-bottom:12px;font-weight:500">Developer tools · FHIR Explorer</div>
-      <h2>The Explorer is the textbook.</h2>
-      <p>Every other tab shows a clinical workflow. The FHIR Explorer opens the hood on the data model underneath them — and it teaches search syntax and resource structure while you use it.</p>
-    </div>
-
-    <div class="demo-row reveal">
-      <div class="demo-media">
-        <figure class="shot">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>fhir-explorer — query studio</span></div>
-          <img src="assets/fhir-explorer.jpg" alt="Query Studio building an Observation search with suggested parameters, a plain-English query comprehension panel, and 20 live results returned in 144 milliseconds" loading="lazy">
-        </figure>
-      </div>
-      <div class="demo-copy">
-        <h3>A query builder that narrates itself.</h3>
-        <p>Compose real FHIR searches visually and run them against the live server. As you build, the studio explains what you're asking for:</p>
-        <ul class="checklist">
-          <li>Restates your query in plain English as you compose it</li>
-          <li>Checks every parameter against the resource's real search parameters — with "did you mean?" fixes</li>
-          <li>Live preview estimates the result count before you run</li>
-          <li>Autocompletes values from the live database, with usage counts</li>
-          <li>Documents modifiers inline — <code>_has</code> reverse chaining, <code>:above</code>/<code>:below</code> hierarchy walks, <code>:text</code> search</li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="demo-row flip reveal" style="margin-bottom:0">
-      <div class="demo-media">
-        <figure class="shot">
-          <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>fhir-explorer — schema explorer</span></div>
-          <img src="assets/schema-explorer.jpg" alt="Schema Explorer showing the Patient resource's elements with the language element's type, value set binding strength, canonical ValueSet URL, and path" loading="lazy">
-        </figure>
-      </div>
-      <div class="demo-copy">
-        <h3>The spec, next to a real record.</h3>
-        <p>Interactive FHIR R4 documentation, sourced from the standard itself rather than a summary of it:</p>
-        <ul class="checklist">
-          <li>Element-by-element schemas from the official HL7 R4 StructureDefinitions</li>
-          <li>What this server actually supports, read from the live HAPI CapabilityStatement</li>
-          <li>Types, required flags, and value-set bindings with strength and canonical URL</li>
-          <li>Canonical examples beside live values from the synthetic patient data</li>
-        </ul>
-      </div>
-    </div>
-  </div>
+<section id="screens" class="wrap">
+<div class="head"><p class="eyebrow">Screens</p><h2>As it runs today</h2><p class="lead muted">Captures from a running instance with Synthea-generated patients. What the clinician does in the interface is what lands in the FHIR server.</p></div>
+<div class="grid g2" style="align-items:start">
+<figure class="reveal"><img src="assets/dashboard.jpg" alt="Clinician dashboard: greeting, patient and encounter counts, preventive care rings and a needs-attention list" loading="lazy"><figcaption><b>Dashboard.</b> Preventive-care measures and a needs-attention list over the whole panel, from one population snapshot.</figcaption></figure>
+<figure class="reveal"><img src="assets/chart-review.jpg" alt="Chart review: problems, medications, allergies and vitals for a synthetic patient" loading="lazy"><figcaption><b>Chart review.</b> Problems, medications and allergies with their SNOMED CT and RxNorm codes on the card.</figcaption></figure>
+<figure class="reveal"><img src="assets/cds-cards.jpg" alt="Patient summary with a decision-support card suggesting a mammogram order" loading="lazy"><figcaption><b>Decision support.</b> A CDS Hooks card returned on patient-view, with a suggestion the clinician can accept, acknowledge or snooze.</figcaption></figure>
+<figure class="reveal"><img src="assets/cds-studio.jpg" alt="CDS Studio rule builder" loading="lazy"><figcaption><b>CDS Studio.</b> Rules composed visually or in CQL and deployed as services.</figcaption></figure>
+<figure class="reveal"><img src="assets/mar.jpg" alt="Medication administration record grid" loading="lazy"><figcaption><b>MAR.</b> A MedicationRequest becomes a MedicationDispense and then a MedicationAdministration, each gated on the one before.</figcaption></figure>
+<figure class="reveal"><img src="assets/flowsheet.jpg" alt="Nursing vitals flowsheet" loading="lazy"><figcaption><b>Flowsheet.</b> A time-by-vital grid over LOINC-coded Observations, and the pilot pluggable module.</figcaption></figure>
+<figure class="reveal"><img src="assets/query-studio.jpg" alt="FHIR Explorer Query Studio with a results table" loading="lazy"><figcaption><b>Query Studio.</b> Compose FHIR searches, run them against the live server, and read the results as a clinician would.</figcaption></figure>
+<figure class="reveal"><img src="assets/analytics.jpg" alt="Population analytics page" loading="lazy"><figcaption><b>Analytics.</b> Diagnoses, medications and demographics over the living panel.</figcaption></figure>
+</div>
 </section>
 
-<!-- ================= feature tour ================= -->
-<section id="tour" style="padding-top:0">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <h2>A whole hospital's worth of workflows.</h2>
-      <p>Twelve clinical workspace tabs plus pharmacy, imaging, scheduling, analytics — each one an honest implementation of the standard it teaches.</p>
-    </div>
-    <div class="tour-grid">
-      <figure class="tour reveal">
-        <img src="assets/chart-review.jpg" alt="Chart Review tab: SNOMED-coded conditions and RxNorm-coded medications side by side" loading="lazy">
-        <div class="pad"><h3>Chart Review</h3><p>Problems, meds, and allergies with their real codes on the card.</p><div class="tags"><span class="tag">SNOMED CT</span><span class="tag">Condition</span></div></div>
-      </figure>
-      <figure class="tour reveal" style="transition-delay:.05s">
-        <img src="assets/results.jpg" alt="Results tab: LOINC-named lab results with an abnormal hemoglobin A1c flagged high" loading="lazy">
-        <div class="pad"><h3>Results Review</h3><p>Lab trending with reference ranges and abnormal flags.</p><div class="tags"><span class="tag">LOINC</span><span class="tag">DiagnosticReport</span></div></div>
-      </figure>
-      <figure class="tour reveal" style="transition-delay:.1s">
-        <img src="assets/orders.jpg" alt="Orders tab: active and stopped medication orders with prescriber attribution" loading="lazy">
-        <div class="pad"><h3>CPOE Orders</h3><p>Order sets, status gates, allergy checks at signing.</p><div class="tags"><span class="tag">MedicationRequest</span></div></div>
-      </figure>
-      <figure class="tour reveal">
-        <img src="assets/mar.jpg" alt="Medication Administration Record: scheduled dose time grid and PRN medication cards" loading="lazy">
-        <div class="pad"><h3>MAR</h3><p>Scheduled-dose grid, PRN gives, administration signing.</p><div class="tags"><span class="tag">MedicationAdministration</span></div></div>
-      </figure>
-      <figure class="tour reveal" style="transition-delay:.05s">
-        <img src="assets/pharmacy.jpg" alt="Pharmacy tab: prescription verification queue and medication timeline" loading="lazy">
-        <div class="pad"><h3>Pharmacy</h3><p>Verify, dispense, refill — the other half of every order.</p><div class="tags"><span class="tag">MedicationDispense</span></div></div>
-      </figure>
-      <figure class="tour reveal" style="transition-delay:.1s">
-        <img src="assets/cds-studio.jpg" alt="CDS Management Studio listing built-in CDS Hooks services with hook types and execution metrics" loading="lazy">
-        <div class="pad"><h3>CDS Studio</h3><p>Author rules visually or in CQL; deploy as first-class services.</p><div class="tags"><span class="tag">CDS Hooks 2.0</span><span class="tag">CQL</span></div></div>
-      </figure>
-      <figure class="tour reveal" style="transition-delay:.05s">
-        <img src="assets/flowsheet.jpg" alt="Vital signs flowsheet grid populated with a freshly charted set of vitals" loading="lazy">
-        <div class="pad"><h3>Flowsheets</h3><p>Nursing vitals grid — and the pilot pluggable module.</p><div class="tags"><span class="tag">Observation</span><span class="tag">module</span></div></div>
-      </figure>
-      <figure class="tour reveal" style="transition-delay:.1s">
-        <img src="assets/cds-cards.jpg" alt="Clinical Decision Support dialog showing a polypharmacy risk card with suggestion, acknowledge, snooze, and override actions" loading="lazy">
-        <div class="pad"><h3>Decision Support</h3><p>Cards that interrupt, suggest, and act — with feedback loops.</p><div class="tags"><span class="tag">patient-view</span><span class="tag">order-sign</span></div></div>
-      </figure>
-    </div>
-  </div>
+<section id="architecture" class="wrap">
+<div class="head"><p class="eyebrow">Architecture</p><h2>Open-source components, a standard at every seam</h2><p class="lead muted">The backend keeps no clinical data of its own. It validates, runs decision support and publishes events, then delegates storage to HAPI FHIR, the same server that runs inside real health systems.</p></div>
+<div class="flow">
+<div class="node"><p class="t">Clinical workspace</p><p class="d">React 18 and MUI. Every screen reads and writes FHIR.</p><p class="seam">→ FHIR R4 REST · WebSocket</p></div>
+<div class="node sky"><p class="t">WintEHR backend</p><p class="d">FastAPI. Validation, CDS Hooks, events, SMART authorization.</p><p class="seam">→ FHIR R4</p></div>
+<div class="node navy"><p class="t">HAPI FHIR</p><p class="d">FHIR R4 JPA server. The only store of clinical records.</p><p class="seam" style="color:#7DE3CF">→ PostgreSQL</p></div>
+<div class="node"><p class="t">PostgreSQL 15 · Redis 7</p><p class="d">HAPI tables, auth, audit, sessions and cache.</p></div>
+</div>
+<div class="grid g3" style="margin-top:20px">
+<div class="card"><h3>Decision support</h3><p class="body">Rules in CQL, stored as FHIR Library and PlanDefinition, served as CDS Hooks 2.0 cards. External services are registered by URL.</p></div>
+<div class="card"><h3>Apps</h3><p class="body">SMART App Launch with OAuth2 and PKCE, so an app written for any EHR launches from this chart.</p></div>
+<div class="card"><h3>Imaging</h3><p class="body">A dcm4chee archive reached over DICOMweb; ImagingStudy resources in FHIR point at it.</p></div>
+<div class="card"><h3>Research</h3><p class="body">A worker mirrors the record into an OMOP CDM v5.4 database using the OHDSI Athena vocabularies.</p></div>
+<div class="card"><h3>Terminology</h3><p class="body">Vocabularies pulled from UMLS through the NLM API, loaded as CodeSystem and ValueSet resources plus a search index.</p></div>
+<div class="card"><h3>Live updates</h3><p class="body">HAPI pushes every write back through a rest-hook Subscription; open screens follow over WebSocket.</p></div>
+</div>
+<p class="muted" style="margin-top:18px;font-size:15px">Details: <a href="https://github.com/ultraub/WintEHR/blob/master/docs/SYSTEM_ARCHITECTURE.md">system architecture</a> · <a href="https://github.com/ultraub/WintEHR/blob/master/docs/modules/OMOP_SYNC.md">OMOP sync</a> · <a href="https://github.com/ultraub/WintEHR/blob/master/docs/TERMINOLOGY_SETUP.md">terminology setup</a> · <a href="https://github.com/ultraub/WintEHR/blob/master/docs/COMMAND_CENTER.md">Command Center</a></p>
 </section>
 
-<!-- ================= architecture ================= -->
-<section class="arch-band" id="architecture">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <h2>Production-grade parts, on purpose.</h2>
-      <p>HAPI FHIR is the same server running inside real health systems, so the patterns you learn transfer. All clinical data lives in FHIR — there are no custom clinical tables to unlearn.</p>
-    </div>
-    <div class="reveal">
-      <svg class="arch-svg" viewBox="0 0 1080 330" role="img" aria-label="Architecture diagram: React frontend to FastAPI backend to HAPI FHIR JPA server to PostgreSQL, with CDS Hooks and CQL engine, SMART on FHIR, Redis, and a dcm4chee DICOM VNA">
-        <defs>
-          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8fd4c5"/></marker>
-        </defs>
-        <style>
-          .bx{fill:rgba(255,255,255,.04);stroke:#2c4a45;stroke-width:1.2;rx:12}
-          .bx-hot{fill:rgba(18,164,143,.12);stroke:#12a48f;stroke-width:1.4}
-          .t1{font:600 16px "Public Sans",sans-serif;fill:#fff}
-          .t2{font:400 11.5px "IBM Plex Mono",monospace;fill:#78a49c}
-          .fl{stroke:#8fd4c5;stroke-width:1.4;fill:none;marker-end:url(#arr);opacity:.75}
-          .fll{font:500 10.5px "IBM Plex Mono",monospace;fill:#8fd4c5}
-        </style>
-        <!-- boxes -->
-        <rect class="bx" x="20"  y="90" width="200" height="110" rx="12"/>
-        <text class="t1" x="120" y="135" text-anchor="middle">React 18 + MUI</text>
-        <text class="t2" x="120" y="158" text-anchor="middle">clinical workspace · Vite</text>
-        <text class="t2" x="120" y="176" text-anchor="middle">12 tabs + modules</text>
-
-        <rect class="bx bx-hot" x="300" y="90" width="210" height="110" rx="12"/>
-        <text class="t1" x="405" y="128" text-anchor="middle">FastAPI backend</text>
-        <text class="t2" x="405" y="151" text-anchor="middle">the “smart proxy”:</text>
-        <text class="t2" x="405" y="169" text-anchor="middle">CDS · safety gates · events</text>
-
-        <rect class="bx bx-hot" x="590" y="90" width="210" height="110" rx="12"/>
-        <text class="t1" x="695" y="128" text-anchor="middle">HAPI FHIR JPA</text>
-        <text class="t2" x="695" y="151" text-anchor="middle">v8.8 · FHIR R4</text>
-        <text class="t2" x="695" y="169" text-anchor="middle">all clinical data lives here</text>
-
-        <rect class="bx" x="880" y="90" width="180" height="110" rx="12"/>
-        <text class="t1" x="970" y="135" text-anchor="middle">PostgreSQL 15</text>
-        <text class="t2" x="970" y="158" text-anchor="middle">+ Redis 7 cache</text>
-
-        <rect class="bx" x="300" y="245" width="210" height="62" rx="12"/>
-        <text class="t1" x="405" y="271" text-anchor="middle" style="font-size:13.5px">CDS Hooks 2.0 + CQL</text>
-        <text class="t2" x="405" y="291" text-anchor="middle">visual builder · $cql · $apply</text>
-
-        <rect class="bx" x="590" y="245" width="210" height="62" rx="12"/>
-        <text class="t1" x="695" y="271" text-anchor="middle" style="font-size:13.5px">dcm4chee VNA</text>
-        <text class="t2" x="695" y="291" text-anchor="middle">DICOMweb · ImagingStudy</text>
-
-        <rect class="bx" x="20" y="245" width="200" height="62" rx="12"/>
-        <text class="t1" x="120" y="271" text-anchor="middle" style="font-size:13.5px">SMART on FHIR</text>
-        <text class="t2" x="120" y="291" text-anchor="middle">OAuth2 / PKCE launch</text>
-
-        <!-- flows -->
-        <line class="fl" x1="220" y1="145" x2="296" y2="145"/>
-        <text class="fll" x="258" y="136" text-anchor="middle">REST</text>
-        <line class="fl" x1="510" y1="145" x2="586" y2="145"/>
-        <text class="fll" x="548" y="136" text-anchor="middle">FHIR R4</text>
-        <line class="fl" x1="800" y1="145" x2="876" y2="145"/>
-        <text class="fll" x="838" y="136" text-anchor="middle">JPA</text>
-        <line class="fl" x1="405" y1="245" x2="405" y2="204"/>
-        <line class="fl" x1="695" y1="245" x2="695" y2="204"/>
-        <line class="fl" x1="120" y1="245" x2="120" y2="204"/>
-        <!-- top label -->
-        <text class="t2" x="540" y="40" text-anchor="middle" style="font-size:12.5px">one docker-compose · dev &amp; prod profiles · deploys to a laptop, a lab server, or any cloud</text>
-        <line x1="330" y1="52" x2="750" y2="52" stroke="#2c4a45" stroke-width="1"/>
-      </svg>
-      <p class="arch-foot">Full component reference, request flows and data pipelines in <a href="https://github.com/ultraub/WintEHR/blob/master/docs/SYSTEM_ARCHITECTURE.md" target="_blank" rel="noopener">docs/SYSTEM_ARCHITECTURE.md</a></p>
-    </div>
-  </div>
+<section id="extend" class="wrap">
+<div class="head"><p class="eyebrow">Extension points</p><h2>Four ways in, all through public interfaces</h2><p class="lead muted">Three of the four add no code to WintEHR, which is the same property the vendors’ app programs have.</p></div>
+<div class="grid g2">
+<div class="card"><div class="way"><p class="n">01</p><div><h3>Register an external CDS service</h3><p class="body">Point WintEHR at any CDS Hooks 2.0 endpoint by URL, at runtime. The service receives real hook invocations with prefetched FHIR data and its cards render in the clinician’s workflow.</p><p class="seam">Code in WintEHR: none</p></div></div></div>
+<div class="card"><div class="way"><p class="n">02</p><div><h3>Write a SMART on FHIR app</h3><p class="body">A separate codebase. WintEHR provides the OAuth2 and PKCE launch and the FHIR R4 API; the bundled demo app shows the whole handshake.</p><p class="seam">Code in WintEHR: none</p></div></div></div>
+<div class="card"><div class="way"><p class="n">03</p><div><h3>Author a rule in CDS Studio or CQL</h3><p class="body">Rules are composed in the UI or written in CQL and deployed as first-class services. A student CQL primer takes first-timers to a working quality measure.</p><p class="seam">Code in WintEHR: none, the rule is data</p></div></div></div>
+<div class="card"><div class="way"><p class="n">04</p><div><h3>Add a clinical module</h3><p class="body">A new domain with its own workspace tab and backend, scaffolded in one command, switchable off per deployment. A module can live in its own repository and be composed in at build time.</p><p class="seam">Code in WintEHR: one manifest entry · <a href="https://github.com/ultraub/WintEHR/blob/master/docs/MODULES.md">docs/MODULES.md</a></p></div></div></div>
+</div>
 </section>
 
-<!-- ================= extend ================= -->
-<section id="extend">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <h2>Deliberately built to be built upon.</h2>
-      <p>Four ways in, from lightest to deepest. Each one is a real assignment a student — or a product team — can finish.</p>
-    </div>
-    <div class="path reveal">
-      <div class="num">01</div>
-      <div>
-        <h3>Register an external CDS service <span class="lvl">zero code</span></h3>
-        <p>Point WintEHR at any CDS Hooks 2.0 endpoint by URL, at runtime. Your service receives real hook invocations with prefetched FHIR data, and its cards render inside the clinician's workflow.</p>
-      </div>
-    </div>
-    <div class="path reveal">
-      <div class="num">02</div>
-      <div>
-        <h3>Write a SMART on FHIR app <span class="lvl">separate codebase</span></h3>
-        <p>WintEHR provides the OAuth2/PKCE launch sequence and the FHIR API; your app lives entirely in its own repo. The bundled SMART demo app shows the whole handshake.</p>
-      </div>
-    </div>
-    <div class="path reveal">
-      <div class="num">03</div>
-      <div>
-        <h3>Author CDS visually — or in CQL <span class="lvl">no backend</span></h3>
-        <p>CDS Studio composes rules from the UI and deploys them as first-class services. A student-facing <a href="https://github.com/ultraub/WintEHR/blob/master/docs/STUDENT_CQL_PRIMER.md" target="_blank" rel="noopener">CQL primer</a> takes first-timers from zero to a working quality measure.</p>
-      </div>
-    </div>
-    <div class="path reveal">
-      <div class="num">04</div>
-      <div>
-        <h3>Add a whole clinical module <span class="lvl">full stack</span></h3>
-        <p>A new domain — oncology, referrals, dialysis — with its own workspace tab and backend, scaffolded in one command: <code>python3 scripts/new-module.py referrals "Referrals"</code>. Modules are switchable per deployment and can live in their own repo, composed in at build time. Contract in <a href="https://github.com/ultraub/WintEHR/blob/master/docs/MODULES.md" target="_blank" rel="noopener">docs/MODULES.md</a>.</p>
-      </div>
-    </div>
-  </div>
+<section id="built" class="wrap">
+<div class="head"><p class="eyebrow">Built on WintEHR</p><h2>Proof-of-concept development on production interfaces</h2><p class="lead muted">Because the only interfaces WintEHR exposes are the ones certified EHRs expose, work built against it carries over. Two examples.</p></div>
+<div class="grid g2" style="align-items:start">
+<figure class="reveal"><img src="assets/patient4d.jpg" alt="Patient4D tab in the chart: measurements and problems, a 3D anatomical avatar, and the selected imaging study" loading="lazy"><figcaption><b>Patient4D</b> running as a tab in the WintEHR chart.</figcaption></figure>
+<div class="card"><h3>Patient4D</h3><p class="body">An imaging-driven, longitudinal 3D view of a patient with a clinical reasoning copilot, built at the RSNA 2026 hackathon by a five-person team. It runs as a native tab in the chart, yet lives entirely in its own repository and is composed in at build time. It reads Patient, Condition, Observation, ImagingStudy and DiagnosticReport over FHIR, images over DICOMweb, and published its anatomy vocabulary to the server as a FHIR CodeSystem and ConceptMap.</p><p class="body" style="margin-top:8px"><a href="https://github.com/ultraub/patient4d">github.com/ultraub/patient4d</a></p>
+<h3 style="margin-top:18px">CDS Hooks services from hackathons and coursework</h3><p class="body">Student-written services, registered by URL, that fire on patient-view and order-select against full synthetic charts. Running them at realistic data volumes is what surfaced, and fixed, a twelve-second rule evaluation in the platform.</p></div>
+</div>
 </section>
 
-<!-- ================= get started ================= -->
-<section class="start-band" id="start">
-  <div class="wrap">
-    <div class="sec-head reveal">
-      <h2>Running in one command.</h2>
-      <p>You'll need Git, Docker with Compose, 8&nbsp;GB of RAM and 20&nbsp;GB of disk. The first deploy builds images, initializes HAPI, and generates a fresh synthetic population — 15 to 25 minutes; coffee-length, not committee-length.</p>
-    </div>
-    <div class="start-grid">
-      <div class="reveal">
-        <div class="terminal start-terminal">
-          <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-          <button class="copy-btn" data-copy="git clone https://github.com/ultraub/WintEHR.git
-cd WintEHR
-./deploy.sh">copy</button>
-          <div><span class="p">$</span> <span class="c">git clone https://github.com/ultraub/WintEHR.git</span></div>
-          <div><span class="p">$</span> <span class="c">cd WintEHR</span></div>
-          <div><span class="p">$</span> <span class="c">./deploy.sh</span></div>
-          <div>&nbsp;</div>
-          <div><span class="ok">✓</span> <span class="c">postgres · redis · hapi-fhir · backend · frontend</span></div>
-          <div><span class="ok">✓</span> <span class="c">20 Synthea patients loaded (set PATIENT_COUNT for more)</span></div>
-          <div><span class="ok">✓</span> <span class="c">CDS services registered · demo practitioners created</span></div>
-          <div>&nbsp;</div>
-          <div><span class="p">$</span> <span class="c">./deploy.sh status</span>&nbsp;&nbsp;<span class="p"># health check any time</span></div>
-        </div>
-        <p style="font-size:13.5px;color:var(--ink-soft);margin-top:16px">Patient data regenerates on deploy — <strong>break things freely.</strong> Detailed dev, prod, and cloud guides in <a href="https://github.com/ultraub/WintEHR/blob/master/docs/DEPLOYMENT.md" target="_blank" rel="noopener">docs/DEPLOYMENT.md</a>.</p>
-      </div>
-      <div class="start-facts reveal" style="transition-delay:.1s">
-        <div class="fact">
-          <h4>Where everything lands</h4>
-          <table>
-            <tr><td>Clinical portal</td><td><code>localhost:3000</code></td></tr>
-            <tr><td>FHIR R4 API</td><td><code>localhost:8888/fhir</code> — raw HAPI</td></tr>
-            <tr><td>Backend API</td><td><code>localhost:8000/docs</code> — Swagger</td></tr>
-          </table>
-        </div>
-        <div class="fact">
-          <h4>Demo logins — password is <code>password</code></h4>
-          <div class="users">
-            <span class="user-chip"><b>demo</b> · physician</span>
-            <span class="user-chip"><b>nurse</b> · nursing</span>
-            <span class="user-chip"><b>pharmacist</b> · pharmacy</span>
-            <span class="user-chip"><b>admin</b> · admin</span>
-          </div>
-        </div>
-        <div class="fact">
-          <h4>Standards you'll touch</h4>
-          <div class="users">
-            <span class="user-chip">FHIR R4</span><span class="user-chip">CDS Hooks 2.0</span>
-            <span class="user-chip">CQL</span><span class="user-chip">SMART App Launch</span>
-            <span class="user-chip">LOINC</span><span class="user-chip">RxNorm</span>
-            <span class="user-chip">SNOMED CT</span><span class="user-chip">DICOMweb</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+<section id="start" class="wrap">
+<div class="head"><p class="eyebrow">Get started</p><h2>Running in one command</h2><p class="lead muted">You need Git, Docker with Compose, 8 GB of RAM and 20 GB of disk. The first deploy builds images, initializes HAPI and generates a synthetic population, in 15 to 25 minutes.</p></div>
+<div class="grid g2">
+<div class="term"><button class="copy" data-copy="git clone https://github.com/ultraub/WintEHR.git &amp;&amp; cd WintEHR &amp;&amp; ./deploy.sh">copy</button>$ git clone https://github.com/ultraub/WintEHR.git<br>$ cd WintEHR<br>$ ./deploy.sh<br><span class="ok">✓</span> postgres · redis · hapi-fhir · backend · frontend<br><span class="ok">✓</span> 20 Synthea patients loaded <span class="cmt"># PATIENT_COUNT for more</span><br><span class="ok">✓</span> CDS services registered · demo practitioners created<br>$ ./deploy.sh status <span class="cmt"># health check any time</span></div>
+<div>
+<table>
+<tr><th>Where</th><th>URL</th></tr>
+<tr><td>Clinical portal</td><td><span class="mono">localhost:3000</span></td></tr>
+<tr><td>FHIR R4 API (HAPI)</td><td><span class="mono">localhost:8888/fhir</span></td></tr>
+<tr><td>Backend API (Swagger)</td><td><span class="mono">localhost:8000/docs</span></td></tr>
+<tr><td>Demo logins</td><td><span class="mono">demo</span> physician · <span class="mono">nurse</span> · <span class="mono">pharmacist</span> · <span class="mono">admin</span>. One click; no password needed by default.</td></tr>
+</table>
+<p class="muted" style="margin-top:14px;font-size:15px">Patient data regenerates on deploy, so break things freely. Guides: <a href="https://github.com/ultraub/WintEHR/blob/master/docs/DEPLOYMENT.md">deployment</a> (dev, prod, Azure, AWS, GCP) · <a href="https://github.com/ultraub/WintEHR/blob/master/docs/FIRST_QUERIES_TUTORIAL.md">first FHIR queries</a> · <a href="https://github.com/ultraub/WintEHR/blob/master/docs/STUDENT_CQL_PRIMER.md">student CQL primer</a> · <a href="https://github.com/ultraub/WintEHR/blob/master/docs/INDEX.md">all documentation</a></p>
+</div>
+</div>
 </section>
 
-<footer>
-  <div class="wrap">
-    <div class="foot-grid">
-      <div style="max-width:420px">
-        <div class="foot-brand" style="display:flex;align-items:center;gap:11px">
-          <img src="assets/wintehr-logo-icon.png" alt="" height="36" style="width:auto;filter:brightness(0) invert(1);opacity:.9" aria-hidden="true">
-          WintEHR
-        </div>
-        <p>An open-source, FHIR-native EHR for learning healthcare IT. Apache 2.0 licensed.</p>
-        <div class="foot-warn">⚠ SYNTHETIC DATA ONLY · NO PHI · DEMO AUTH · NOT FOR CLINICAL USE</div>
-      </div>
-      <div>
-        <p style="font-weight:600;color:#fff;margin-bottom:10px">Project</p>
-        <p><a href="https://github.com/ultraub/WintEHR" target="_blank" rel="noopener">GitHub repository</a></p>
-        <p><a href="https://github.com/ultraub/WintEHR/blob/master/docs/INDEX.md" target="_blank" rel="noopener">Documentation</a></p>
-        <p><a href="https://github.com/ultraub/WintEHR/issues" target="_blank" rel="noopener">Issues &amp; feedback</a></p>
-        <p><a href="https://github.com/ultraub/WintEHR/blob/master/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing</a></p>
-      </div>
-      <div>
-        <p style="font-weight:600;color:#fff;margin-bottom:10px">Learn</p>
-        <p><a href="https://github.com/ultraub/WintEHR/blob/master/docs/MODULES.md" target="_blank" rel="noopener">Build a module</a></p>
-        <p><a href="https://github.com/ultraub/WintEHR/blob/master/docs/STUDENT_CQL_PRIMER.md" target="_blank" rel="noopener">Student CQL primer</a></p>
-        <p><a href="https://github.com/ultraub/WintEHR/blob/master/docs/SYSTEM_ARCHITECTURE.md" target="_blank" rel="noopener">System architecture</a></p>
-        <p><a href="https://github.com/ultraub/WintEHR/blob/master/docs/SECURITY.md" target="_blank" rel="noopener">Security posture</a></p>
-      </div>
-    </div>
-    <div class="foot-cred">
-      Standing on the shoulders of <a href="http://hl7.org/fhir/" target="_blank" rel="noopener">HL7 FHIR</a>,
-      <a href="https://hapifhir.io/" target="_blank" rel="noopener">HAPI FHIR</a>,
-      <a href="https://synthea.mitre.org/" target="_blank" rel="noopener">Synthea</a>,
-      <a href="https://cds-hooks.org/" target="_blank" rel="noopener">CDS Hooks</a>, and
-      <a href="https://www.dcm4che.org/" target="_blank" rel="noopener">dcm4chee</a>.
-      · Screenshots show synthetic Synthea-generated patients.
-    </div>
-  </div>
-</footer>
+</div>
+<div class="ground night"><svg class="waves" viewBox="0 0 1920 1080" preserveAspectRatio="none" aria-hidden="true"><path d="M0 600 C 420 500, 720 760, 1120 660 S 1720 560, 1920 640 L1920 790 C 1600 720, 1300 860, 980 780 S 320 720, 0 800 Z" fill="#17162F"/><path d="M0 930 C 480 860, 900 1040, 1400 940 S 1800 900, 1920 960 L1920 1080 L0 1080 Z" fill="#1D1C3D"/></svg>
+<div class="wrap" style="padding:72px 24px">
+<div class="hero" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)">
+<div class="text">
+<p class="eyebrow">Open source · Apache 2.0</p>
+<h1 style="font-size:clamp(34px,4.6vw,52px)">Run it. Inspect it. Build on it.</h1>
+<p class="lead">Everything here is open source and contains no real patient data. Issues, pull requests and modules in their own repositories are welcome.</p>
+<div class="btns"><a class="btn primary" href="https://github.com/ultraub/WintEHR">GitHub repository</a><a class="btn ghost" href="https://github.com/ultraub/WintEHR/blob/master/CONTRIBUTING.md">Contributing</a><a class="btn ghost" href="https://github.com/ultraub/WintEHR/issues">Issues and feedback</a></div>
+</div>
+<div class="scene"><svg viewBox="0 0 620 270" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><defs><linearGradient id="nfade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0B0A1E"/><stop offset="0.45" stop-color="#0B0A1E" stop-opacity="0"/></linearGradient><filter id="glow" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="10"/></filter></defs><rect x="0" y="0" width="620" height="270" fill="#0B0A1E"/><circle cx="430" cy="120" r="155.0" fill="#0E0D25"/><circle cx="430" cy="120" r="127.1" fill="#12112E"/><circle cx="430" cy="120" r="100.4" fill="#171639"/><circle cx="430" cy="120" r="74.4" fill="#1D1C46"/><circle cx="430" cy="120" r="50.8" fill="#262557"/><circle cx="206" cy="40" r="1.6" fill="#F1F0FA"/><circle cx="262" cy="96" r="1.1" fill="#F1F0FA"/><circle cx="318" cy="30" r="1.3" fill="#F1F0FA"/><circle cx="352" cy="74" r="1" fill="#F1F0FA"/><circle cx="520" cy="28" r="1.5" fill="#F1F0FA"/><circle cx="566" cy="70" r="1.1" fill="#F1F0FA"/><circle cx="596" cy="22" r="1.2" fill="#F1F0FA"/><circle cx="470" cy="56" r="1" fill="#F1F0FA"/><circle cx="236" cy="150" r="1" fill="#F1F0FA"/><circle cx="300" cy="120" r="1.2" fill="#F1F0FA"/><circle cx="430" cy="120" r="30" fill="#F1F0FA"/><circle cx="420" cy="112" r="6" fill="#C9C7E6"/><circle cx="440" cy="128" r="4" fill="#C9C7E6"/><circle cx="436" cy="106" r="2.5" fill="#C9C7E6"/><path d="M150 138 C 230 78, 330 146, 420 100 S 540 62, 620 106 L620 132 C 540 94, 480 142, 420 132 S 250 112, 150 138 Z" fill="#5EF0D2" opacity="0.35" filter="url(#glow)"/><path d="M196 176 C 286 126, 370 184, 450 146 S 560 120, 620 150 L620 168 C 560 144, 500 176, 450 170 S 290 156, 196 176 Z" fill="#A5B4FC" opacity="0.3" filter="url(#glow)"/><path d="M150 138 C 230 78, 330 146, 420 100 S 540 62, 620 106 L620 132 C 540 94, 480 142, 420 132 S 250 112, 150 138 Z" fill="#5EF0D2"/><path d="M196 176 C 286 126, 370 184, 450 146 S 560 120, 620 150 L620 168 C 560 144, 500 176, 450 170 S 290 156, 196 176 Z" fill="#A5B4FC"/><path d="M150 270 L236 186 L262 208 L330 138 L384 200 L420 174 L470 222 L540 150 L620 214 L620 270 Z" fill="#1B1A40"/><path d="M70 270 C 170 214, 250 250, 340 222 S 500 196, 620 232 L620 270 Z" fill="#151433"/><path d="M20 270 C 150 240, 250 268, 360 248 S 520 232, 620 256 L620 270 Z" fill="#0B0A1E"/><rect x="0" y="0" width="620" height="270" fill="url(#nfade)"/></svg></div>
+</div>
+</div>
+</div>
+
+<footer><div class="wrap">
+<span><b style="color:#FAFAF9">WintEHR</b> · an open-source, FHIR-native EHR for education and development</span>
+<span class="warn">SYNTHETIC DATA ONLY · NO PHI · DEMO AUTH · NOT FOR CLINICAL USE</span>
+<span>Built on <a href="http://hl7.org/fhir/">HL7 FHIR</a>, <a href="https://hapifhir.io/">HAPI FHIR</a>, <a href="https://synthea.mitre.org/">Synthea</a>, <a href="https://cds-hooks.org/">CDS Hooks</a>, <a href="https://www.dcm4che.org/">dcm4chee</a> and <a href="https://ohdsi.org/">OHDSI</a>. Screenshots show synthetic patients.</span>
+</div></footer>
 
 <script>
-/* ---------- scroll reveal ---------- */
-const io = new IntersectionObserver(es => {
-  es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in-view'); io.unobserve(e.target); } });
-}, { threshold: 0.12 });
-document.querySelectorAll('.reveal, section').forEach(el => io.observe(el));
-
-/* ---------- copy buttons ---------- */
-document.querySelectorAll('.copy-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    navigator.clipboard.writeText(btn.dataset.copy).then(() => {
-      const t = btn.textContent; btn.textContent = 'copied ✓';
-      setTimeout(() => btn.textContent = t, 1600);
-    }).catch(() => {});
-  });
-});
-
-/* ---------- CDS playground ---------- */
-const SCENARIOS = {
-  poly: {
-    cards: [{
-      uuid: "c9f0…",
-      summary: "Polypharmacy risk in diabetic patient",
-      detail: "Patient has diabetes and is on 9 medications. Consider a comprehensive medication review to identify opportunities for simplification and reduce interaction risk.",
-      indicator: "warning",
-      source: { label: "Diabetes Care Guidelines" },
-      suggestions: [{ label: "Schedule medication review" }],
-      links: [{ label: "Diabetes medication guidance", url: "#", type: "absolute" }]
-    }]
-  },
-  ddi: {
-    cards: [{
-      uuid: "a41b…",
-      summary: "NSAID + ACE inhibitor interaction",
-      detail: "Ibuprofen may blunt the antihypertensive effect of lisinopril and increase the risk of renal impairment, especially with diuretic co-therapy (the “triple whammy”). Consider acetaminophen or add renal function monitoring.",
-      indicator: "critical",
-      source: { label: "Drug Interaction Checker" },
-      suggestions: [
-        { label: "Switch to acetaminophen 650 mg" },
-        { label: "Order basal metabolic panel" }
-      ],
-      overrideReasons: [{ code: "will-monitor", display: "Will monitor renal function" }]
-    }]
-  },
-  screen: {
-    cards: [{
-      uuid: "77d2…",
-      summary: "Colonoscopy screening due",
-      detail: "Patient is 62 with no colonoscopy on record in the past 10 years. USPSTF recommends colorectal cancer screening for adults 45–75.",
-      indicator: "info",
-      source: { label: "Preventive Care Reminders" },
-      suggestions: [{ label: "Order colonoscopy referral" }]
-    }]
-  }
-};
-
-const srcEl = document.getElementById('play-src');
-const cardsEl = document.getElementById('play-cards');
-const errEl = document.getElementById('play-err');
-const toastEl = document.getElementById('play-toast');
-let toastTimer;
-
-function toast(msg){
-  toastEl.textContent = msg;
-  toastEl.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 3200);
-}
-
-function renderCards(){
-  let data;
-  try {
-    data = JSON.parse(srcEl.value);
-    errEl.style.display = 'none';
-  } catch (ex) {
-    errEl.textContent = '✗ invalid JSON — ' + ex.message;
-    errEl.style.display = 'block';
-    return;
-  }
-  cardsEl.innerHTML = '';
-  (data.cards || []).forEach(card => {
-    const div = document.createElement('div');
-    div.className = 'cds-card ' + (card.indicator === 'warning' ? 'warning' : card.indicator === 'critical' ? 'critical' : '');
-    const h = document.createElement('h4');
-    h.innerHTML = '<span class="ind"></span>';
-    h.appendChild(document.createTextNode(card.summary || '(no summary)'));
-    div.appendChild(h);
-    if (card.detail) { const p = document.createElement('p'); p.className = 'detail'; p.textContent = card.detail; div.appendChild(p); }
-    if (card.source && card.source.label) { const s = document.createElement('div'); s.className = 'src'; s.textContent = 'source: ' + card.source.label; div.appendChild(s); }
-    const sugg = document.createElement('div'); sugg.className = 'sugg';
-    (card.suggestions || []).forEach(sg => {
-      const b = document.createElement('button');
-      b.textContent = '✓ ' + (sg.label || 'Accept');
-      b.addEventListener('click', () => toast('→ POST /cds-services/…/feedback  { outcome: "accepted", acceptedSuggestions: ["' + (sg.label || '') + '"] }'));
-      sugg.appendChild(b);
-    });
-    (card.links || []).forEach(lk => {
-      const a = document.createElement('a'); a.textContent = '↗ ' + lk.label; a.href = lk.url || '#';
-      a.addEventListener('click', ev => { ev.preventDefault(); toast('opens ' + lk.label + (lk.type === 'smart' ? ' as a SMART app launch' : '')); });
-      sugg.appendChild(a);
-    });
-    if (card.overrideReasons && card.overrideReasons.length) {
-      const b = document.createElement('button');
-      b.style.background = '#fdf1f0'; b.style.borderColor = '#f2d4d2'; b.style.color = 'var(--red)';
-      b.textContent = '⤫ Override — ' + card.overrideReasons[0].display;
-      b.addEventListener('click', () => toast('→ POST feedback  { outcome: "overridden", overrideReason: "' + card.overrideReasons[0].code + '" }'));
-      sugg.appendChild(b);
-    }
-    if (sugg.children.length) div.appendChild(sugg);
-    cardsEl.appendChild(div);
-  });
-  if (!cardsEl.children.length) {
-    cardsEl.innerHTML = '<p style="font-size:13.5px;color:#87a09a">No cards in response — in a real workflow, the clinician just keeps working.</p>';
-  }
-}
-
-function loadScenario(key){
-  srcEl.value = JSON.stringify(SCENARIOS[key], null, 2);
-  renderCards();
-}
-document.querySelectorAll('.play-tab').forEach(tab => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.play-tab').forEach(t => t.classList.remove('active'));
-    tab.classList.add('active');
-    loadScenario(tab.dataset.scn);
-  });
-});
-let debounce;
-srcEl.addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(renderCards, 350); });
-loadScenario('poly');
+const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.1});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',()=>{navigator.clipboard.writeText(b.dataset.copy).then(()=>{const t=b.textContent;b.textContent='copied';setTimeout(()=>b.textContent=t,1500)}).catch(()=>{})}));
 </script>
 </body>
 </html>
