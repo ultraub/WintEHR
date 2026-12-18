@@ -24,13 +24,21 @@ p{margin:0}
 .muted{color:var(--soft)}
 .mono{font-family:var(--mono)}
 /* app bar: always dark, like the app */
-.bar{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#0F2A4D 0%,#163A69 100%);color:#fff;border-bottom:1px solid rgba(255,255,255,.08)}
-.bar .wrap{display:flex;align-items:center;gap:28px;height:60px}
-.brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:600;font-size:17px}
-.brand img{height:30px;width:auto}
-.bar nav{display:flex;gap:22px;margin-left:auto;font-size:14.5px}
-.bar nav a{color:rgba(255,255,255,.82)}.bar nav a:hover{color:#fff;text-decoration:none}
-.bar .gh{border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:6px 14px;color:#fff}
+.bar{position:sticky;top:0;z-index:20;background:linear-gradient(180deg,#0F2A4D 0%,#163A69 100%);color:#fff;border-bottom:1px solid rgba(255,255,255,.12);box-shadow:0 1px 0 rgba(0,0,0,.25)}
+.bar .wrap{display:flex;align-items:center;gap:28px;height:66px}
+.brand{display:flex;align-items:center;gap:12px;color:#fff;text-decoration:none}
+.brand:hover{text-decoration:none}
+.brand img{height:38px;width:auto;filter:brightness(0) invert(1)}
+.brand .name{font-weight:700;font-size:19px;letter-spacing:-.02em;line-height:1.1}
+.brand .tag{font-size:11px;letter-spacing:.03em;color:#9FB8D8;line-height:1.2;margin-top:2px}
+.bar nav{display:flex;align-items:center;gap:4px;margin-left:auto;font-size:14.5px;overflow-x:auto;scrollbar-width:none}
+.bar nav::-webkit-scrollbar{display:none}
+.bar nav a{color:rgba(255,255,255,.8);padding:8px 11px;border-radius:8px;white-space:nowrap;box-shadow:inset 0 -2px 0 transparent;transition:background .15s,color .15s,box-shadow .15s}
+.bar nav a:hover{color:#fff;background:rgba(255,255,255,.08);text-decoration:none}
+.bar nav a.on{color:#fff;box-shadow:inset 0 -2px 0 var(--gold)}
+.bar .gh{display:inline-flex;align-items:center;gap:8px;margin-left:10px;background:var(--gold);color:#1B2A3F;font-weight:600;border-radius:999px;padding:8px 16px 8px 13px;box-shadow:none}
+.bar .gh:hover{background:#F7C656;color:#1B2A3F}
+.bar .gh svg{width:18px;height:18px;fill:currentColor}
 /* ground with waves */
 .day{background:#F4EFE4 url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 1920 1400\' preserveAspectRatio=\'none\'><rect width=\'1920\' height=\'1400\' fill=\'%23F4EFE4\'/><path d=\'M0 520 C 420 420, 720 680, 1120 580 S 1720 480, 1920 560 L1920 760 C 1600 690, 1300 830, 980 750 S 320 690, 0 770 Z\' fill=\'%23EAE3D3\'/><path d=\'M0 1180 C 480 1110, 900 1290, 1400 1190 S 1800 1150, 1920 1210 L1920 1320 C 1500 1370, 800 1290, 0 1340 Z\' fill=\'%23ECE6D6\'/></svg>") repeat-y center top/100% 1400px}
 .ground{position:relative;overflow:hidden}
@@ -104,13 +112,13 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center}
 .reveal.in{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
 @media (max-width:960px){.g3,.g4,.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.hero{grid-template-columns:1fr}.hero .scene{min-height:220px}}
-@media (max-width:640px){.g2,.g3,.g4,.flow{grid-template-columns:1fr}.bar nav{display:none}section{padding:52px 0}}
+@media (max-width:640px){.g2,.g3,.g4,.flow{grid-template-columns:1fr}.brand .tag{display:none}.bar .wrap{gap:14px}section{padding:52px 0}}
 </style>
 </head>
 <body>
 <div class="bar"><div class="wrap">
-<a class="brand" href="#top"><img src="assets/wintehr-logo-icon.png" alt="">WintEHR</a>
-<nav><a href="#uses">Uses</a><a href="#inside">What’s inside</a><a href="#screens">Screens</a><a href="#architecture">Architecture</a><a href="#extend">Extend</a><a href="#built">Built on it</a><a href="#start">Get started</a><a class="gh" href="https://github.com/ultraub/WintEHR">GitHub</a></nav>
+<a class="brand" href="#top"><img src="assets/wintehr-logo-icon.png" alt=""><span><span class="name">WintEHR</span><br><span class="tag">FHIR-native clinical platform</span></span></a>
+<nav aria-label="Sections"><a href="#uses">Uses</a><a href="#inside">What’s inside</a><a href="#screens">Screens</a><a href="#architecture">Architecture</a><a href="#extend">Extend</a><a href="#built">Built on it</a><a href="#start">Get started</a><a class="gh" href="https://github.com/ultraub/WintEHR"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg> GitHub</a></nav>
 </div></div>
 
 <div class="day" id="top">
@@ -239,6 +247,9 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:16px 32px;align-items:center}
 <script>
 const io=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}})},{threshold:.1});
 document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+const links=[...document.querySelectorAll('.bar nav a[href^="#"]')];
+const spy=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting){links.forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+e.target.id))}})},{rootMargin:'-40% 0px -55% 0px'});
+links.forEach(a=>{const s=document.querySelector(a.getAttribute('href'));if(s)spy.observe(s)});
 document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',()=>{navigator.clipboard.writeText(b.dataset.copy).then(()=>{const t=b.textContent;b.textContent='copied';setTimeout(()=>b.textContent=t,1500)}).catch(()=>{})}));
 </script>
 </body>
